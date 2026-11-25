@@ -90,12 +90,12 @@ type PublicUrlField = {
 const PUBLIC_URL_FIELDS: PublicUrlField[] = [
   {
     key: "hrpauth",
-    label: "HRPAuth 对外地址",
-    service: "HRPAuth（账号 / 认证服务）",
+    label: "Armorial 对外地址",
+    service: "Armorial（账号 / 认证服务）",
     usage: "OAuth issuer 与令牌签发、各服务经此校验身份",
     localHint: "本机直连 2778 端口",
     defaultUrl: "http://127.0.0.1:2778",
-    placeholder: "生产填真实域名，如 https://ha.example.com",
+    placeholder: "生产填真实域名，如 https://armorial.example.com",
   },
   {
     key: "frontend",
@@ -113,7 +113,7 @@ const PUBLIC_URL_FIELDS: PublicUrlField[] = [
     usage: "客户端 / SDK 访问的会话与中继接口",
     localHint: "本机直连 2770 端口（生产经反代挂域名路径时形如 /yggdrasil-api）",
     defaultUrl: "http://127.0.0.1:2770",
-    placeholder: "生产填真实域名，如 https://ha.example.com/yggdrasil-api",
+    placeholder: "生产填真实域名，如 https://armorial.example.com/yggdrasil-api",
   },
   {
     key: "haskinproxy",
@@ -498,7 +498,7 @@ export default function BootstrapStep({
           errs[f.key] = "必填：客户端/玩家要访问这个对外地址，空着服务起不来（本地演练可用已预填的回环地址）";
           break;
         case "invalid":
-          errs[f.key] = "需要带协议的完整 URL；本机演练形如 http://127.0.0.1:2778，生产形如 https://ha.example.com";
+          errs[f.key] = "需要带协议的完整 URL；本机演练形如 http://127.0.0.1:2778，生产形如 https://armorial.example.com";
           break;
         default:
           break; // local / public 均合法

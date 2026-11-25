@@ -1,10 +1,10 @@
 <div align="center">
-  <h1>HA-Services-MaintenanceView</h1>
+  <h1>Armorial MaintenanceView</h1>
   <p><strong>One console for the work between deployments.</strong></p>
   <p><a href="./README.zh-CN.md">简体中文</a></p>
 </div>
 
-HA-Services-MaintenanceView gives HA operators one browser console for initialization, preflight, deployment, rollback, status, and run inspection. It supports bare-metal and container paths while keeping deployment credentials on the server.
+Armorial MaintenanceView gives Armorial operators one browser console for initialization, preflight, deployment, rollback, status, and run inspection. It supports bare-metal and container paths while keeping deployment credentials on the server.
 
 ## Why MaintenanceView
 
@@ -18,8 +18,8 @@ HA-Services-MaintenanceView gives HA operators one browser console for initializ
 
 - [Cupbearer backend](https://github.com/CoreMatch/HA-Cupbearer) — deployment and delivery service
 - [Console frontend](frontend/src/) — browser interface source
-- [Cupbearer API contract](https://github.com/CoreMatch/HA-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
-- [Deployer documentation](https://wiki.mcnb.dev/deploy/) — HA operations guidance
+- [Armorial Cupbearer API contract](https://github.com/CoreMatch/HA-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
+- [Deployer documentation](https://wiki.mcnb.dev/deploy/) — Armorial operations guidance
 
 ## Boundary
 

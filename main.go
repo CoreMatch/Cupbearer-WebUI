@@ -26,7 +26,7 @@ func main() {
 	sessions := server.NewSessionStore()
 	router := server.NewRouter(cfg, client, store, sessions, requestLog)
 
-	log.Printf("HA Services Maintenance View listening on %s", cfg.Server.Listen)
+	log.Printf("Armorial MaintenanceView listening on %s", cfg.Server.Listen)
 	if err := router.Run(cfg.Server.Listen); err != nil {
 		log.Fatalf("run server: %v", err)
 	}

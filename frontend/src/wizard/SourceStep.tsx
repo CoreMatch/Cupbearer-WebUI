@@ -207,7 +207,7 @@ export default function SourceStep({ path }: { path: DeployPath | null }) {
               {missingManifest ? "没有任何项目清单——部署无从谈起" : "清单校验有错误——Cupbearer 会拒绝一切运行"}
             </div>
             <div className="mt-1">
-              每个项目仓库根目录需要一份 deploy-manifest.yaml。schema 在 HA-Cupbearer
+              每个项目仓库根目录需要一份 deploy-manifest.yaml。schema 在 Armorial Cupbearer
               <code> internal/manifest</code>（knowledge/0002 有说明），现有仓库的清单就是示例。
               下方骨架生成器可以产出一份起点；把它放到扫描根下的项目目录里：
               {scanRoots.length > 0 ? (

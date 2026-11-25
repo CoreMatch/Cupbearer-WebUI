@@ -15,8 +15,8 @@ self-hosting and maintenance of this service.
   only**, and must not be read as descriptions of achieved, guaranteed
   functionality.
 - The normative contracts for anything this service consumes live in
-  [HA-Contract](https://github.com/CoreMatch/HA-Contract) (e.g. the version
-  manifest contract above). When an entry here conflicts with HA-Contract,
+  [Armorial Contract](https://github.com/CoreMatch/HA-Contract) (e.g. the version
+  manifest contract above). When an entry here conflicts with Armorial Contract,
   **fix the entry, not the contract**.
 - Every claim carries evidence (`file:line`). Claims that
   could not be verified are marked `not verified`. Gaps, placeholders, and
