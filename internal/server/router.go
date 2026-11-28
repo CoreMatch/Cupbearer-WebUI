@@ -63,6 +63,8 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			orchestration.GET("/status", handler.GetOrchestrationStatus)
 			orchestration.GET("/runs", handler.GetOrchestrationRuns)
 			orchestration.GET("/runs/:id", handler.GetOrchestrationRun)
+			orchestration.GET("/discovery", handler.GetOrchestrationDiscovery)
+			orchestration.POST("/discovery/import", handler.TriggerDiscoveryImport)
 			orchestration.POST("/deploy", handler.TriggerDeploy)
 			orchestration.POST("/rollback", handler.TriggerRollback)
 			orchestration.POST("/container-trigger", handler.TriggerContainerDeploy)

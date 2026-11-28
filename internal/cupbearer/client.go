@@ -111,6 +111,14 @@ func (c *Client) DeployManifests(ctx context.Context) (*models.DeployManifests, 
 	return &manifests, nil
 }
 
+func (c *Client) DeployDiscoveryRaw(ctx context.Context) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/discovery", nil, false)
+}
+
+func (c *Client) ImportDiscoveryRaw(ctx context.Context, body json.RawMessage) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodPost, "/api/v1/deploy/discovery/import", body, true)
+}
+
 func (c *Client) DeployValidateRaw(ctx context.Context) (json.RawMessage, *UpstreamError) {
 	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/validate", nil, false)
 }

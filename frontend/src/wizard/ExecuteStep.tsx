@@ -195,6 +195,9 @@ export default function ExecuteStep({
                     <span className="font-mono text-sm text-ink-faint">
                       {entry.service_version}
                       {entry.artifact_source ? ` · ${entry.artifact_source}` : ""}
+                      {entry.file_update_hook_count > 0
+                        ? ` · ${entry.file_update_hook_count} 个文件更新动作`
+                        : ""}
                     </span>
                   </label>
                 );

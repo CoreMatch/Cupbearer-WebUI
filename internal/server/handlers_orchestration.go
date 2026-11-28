@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -47,7 +48,7 @@ func mustEnvelope(message string, raw json.RawMessage) []byte {
 
 // writeUpstreamError 把上游失败翻译成可读响应：
 // 传输失败 → 502；其余按上游状态码透传，保留错误码与上游 data 段
-//（如"校验失败拒绝运行"时的分项错误）。
+// （如"校验失败拒绝运行"时的分项错误）。
 func writeUpstreamError(c *gin.Context, uerr *cupbearer.UpstreamError) {
 	if uerr == nil {
 		return
@@ -147,6 +148,35 @@ func (h *Handler) GetOrchestrationRun(c *gin.Context) {
 	}
 	raw, uerr := h.client.DeployRunRaw(c.Request.Context(), id)
 	writeRawPassthrough(c, "deploy run fetched", raw, uerr)
+}
+
+// GetOrchestrationDiscovery 透传只读目录发现预览。
+func (h *Handler) GetOrchestrationDiscovery(c *gin.Context) {
+	raw, uerr := h.client.DeployDiscoveryRaw(c.Request.Context())
+	writeRawPassthrough(c, "deployment discovery fetched", raw, uerr)
+}
+
+// TriggerDiscoveryImport 仅在确认后代为转发导入；部署凭据不离开本进程。
+func (h *Handler) TriggerDiscoveryImport(c *gin.Context) {
+	if !h.client.TokenConfigured() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"success": false,
+			"message": "本实例未配置部署凭据（cupbearer.token），无法导入发现项目",
+		})
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil || len(body) == 0 || !json.Valid(body) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid discovery import payload"})
+		return
+	}
+	raw, uerr := h.client.ImportDiscoveryRaw(c.Request.Context(), json.RawMessage(body))
+	if uerr != nil {
+		writeUpstreamError(c, uerr)
+		return
+	}
+	c.Data(http.StatusCreated, "application/json; charset=utf-8", mustEnvelope("discovered projects imported", raw))
 }
 
 // TriggerDeploy 触发部署：先过 manager 闸门，再由服务端注入凭据转发。

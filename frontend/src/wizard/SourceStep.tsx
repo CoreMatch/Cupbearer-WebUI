@@ -18,6 +18,7 @@ import {
 } from "@ha/ui";
 import { api, managerLabel, type DeployManifests, type DeployValidation } from "../api";
 import type { DeployPath } from "./state";
+import DiscoverySection from "./DiscoverySection";
 
 // 第 4 步：产物来源。展示每个项目声明的来源并解释四种来源的前置条件；
 // 识别"清单缺位/校验失败"并给出可继续的路径（schema 位置 + 就地生成骨架）。
@@ -200,6 +201,8 @@ export default function SourceStep({ path }: { path: DeployPath | null }) {
 
   return (
     <div className="space-y-6">
+      <DiscoverySection onImported={load} />
+
       {(missingManifest || invalid) && (
         <Banner tone={missingManifest ? "danger" : "warn"}>
           <div>

@@ -18,12 +18,58 @@ export type DeployManifestEntry = {
   // 契约 1.5.0：清单声明的裸金属产物来源（local_path | ci_release | grail；
   // external/plugin 类与未声明为空）。
   artifact_source: string;
+  // 产物实际更新后、切换 current 前执行的钩子数量。
+  file_update_hook_count: number;
 };
 
 export type DeployManifests = {
   count: number;
   projects: DeployManifestEntry[];
   errors: string[];
+};
+
+export type DiscoveryCandidate = {
+  directory: string;
+  project: string;
+  display_name: string;
+  detected_manager: string;
+  import_manager: string;
+  runtime: string;
+  binary_path?: string;
+  ports: number[];
+  port?: number;
+  health_path?: string;
+  health_status?: number;
+  confidence: string;
+  evidence: string[];
+  blockers: string[];
+  importable: boolean;
+  existing_manifest: boolean;
+  imported: boolean;
+};
+
+export type DiscoveryReport = {
+  generated_at: string;
+  roots: { root: string; discovery_depth: number; candidates: DiscoveryCandidate[]; errors: string[]; truncated: boolean }[];
+};
+
+export type DiscoveryPreview = { report: DiscoveryReport; warnings: string[] };
+
+export type DiscoveryImportItem = {
+  directory: string;
+  project: string;
+  display_name: string;
+  manager: string;
+  port: number;
+  health_path: string;
+  health_status: number;
+};
+
+export type DiscoveryImportRequest = { root: string; items: DiscoveryImportItem[]; import_manifests?: boolean };
+
+export type DiscoveryImportResult = {
+  imported: { project: string; source_path: string }[];
+  skipped: { directory: string; project?: string; reason: string }[];
 };
 
 export type DeployValidation = {
@@ -198,7 +244,14 @@ function normalizeValidation(v: DeployValidation): DeployValidation {
 }
 
 function normalizeManifests(m: DeployManifests): DeployManifests {
-  return { ...m, projects: m.projects ?? [], errors: m.errors ?? [] };
+  return {
+    ...m,
+    projects: (m.projects ?? []).map((project) => ({
+      ...project,
+      file_update_hook_count: project.file_update_hook_count ?? 0,
+    })),
+    errors: m.errors ?? [],
+  };
 }
 
 function normalizePreflight(p?: PreflightReport): PreflightReport | undefined {
@@ -317,6 +370,34 @@ export const api = {
   cupbearerHealthz: () => requestEnvelope<Record<string, unknown>>("/api/cupbearer/healthz"),
   orchestrationManifests: async () => normalizeManifests(await requestEnvelope<DeployManifests>("/api/orchestration/manifest")),
   orchestrationValidation: async () => normalizeValidation(await requestEnvelope<DeployValidation>("/api/orchestration/validation")),
+  orchestrationDiscovery: async () => {
+    const preview = await requestEnvelope<DiscoveryPreview>("/api/orchestration/discovery");
+    return {
+      ...preview,
+      warnings: preview.warnings ?? [],
+      report: {
+        ...preview.report,
+        roots: (preview.report.roots ?? []).map((root) => ({
+          ...root,
+          discovery_depth: root.discovery_depth ?? 1,
+          candidates: (root.candidates ?? []).map((candidate) => ({
+            ...candidate,
+            ports: candidate.ports ?? [],
+            evidence: candidate.evidence ?? [],
+            blockers: candidate.blockers ?? [],
+          })),
+          errors: root.errors ?? [],
+        })),
+      },
+    };
+  },
+  orchestrationDiscoveryImport: async (selection: DiscoveryImportRequest) => {
+    const result = await requestEnvelope<DiscoveryImportResult>("/api/orchestration/discovery/import", {
+      method: "POST",
+      body: JSON.stringify(selection),
+    });
+    return { imported: result.imported ?? [], skipped: result.skipped ?? [] };
+  },
   orchestrationPreflight: async (scope?: { projects?: string; group?: string }) => {
     const query = new URLSearchParams();
     if (scope?.projects) query.set("projects", scope.projects);

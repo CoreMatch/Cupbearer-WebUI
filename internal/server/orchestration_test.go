@@ -18,12 +18,14 @@ func init() {
 }
 
 // stubCupbearer 按 HA-Cupbearer 编排端点的实际契约
-//（/api/v1/deploy/*，X-Deploy-Token）提供最小实现。
+// （/api/v1/deploy/*，X-Deploy-Token）提供最小实现。
 type stubCupbearer struct {
 	server             *httptest.Server
 	lastDeployToken    string
 	lastRollbackToken  string
 	lastContainerToken string
+	lastImportToken    string
+	lastImportBody     json.RawMessage
 	lastPreflightQuery string
 	deployReject       int             // 非 0 时 POST run 返回该状态码
 	deployRejectData   json.RawMessage // 伴随拒绝响应的 data 段
@@ -67,6 +69,28 @@ func newStubCupbearer(t *testing.T) *stubCupbearer {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/deploy/manifests", func(w http.ResponseWriter, r *http.Request) {
 		envelope(w, manifestsData)
+	})
+	mux.HandleFunc("GET /api/v1/deploy/discovery", func(w http.ResponseWriter, r *http.Request) {
+		envelope(w, map[string]any{
+			"report": map[string]any{"generated_at": "2026-11-27T00:00:00Z", "roots": []any{map[string]any{
+				"root": "/srv/apps", "candidates": []any{map[string]any{
+					"directory": "/srv/apps/demo", "project": "demo", "display_name": "Demo",
+					"import_manager": "manual", "port": 8080, "health_path": "/healthz",
+					"health_status": 200, "confidence": "high", "evidence": []string{"process"},
+					"blockers": []string{}, "importable": true,
+				}}, "errors": []string{}, "truncated": false,
+			}}},
+			"warnings": []string{"docker unavailable"},
+		})
+	})
+	mux.HandleFunc("POST /api/v1/deploy/discovery/import", func(w http.ResponseWriter, r *http.Request) {
+		stub.lastImportToken = r.Header.Get("X-Deploy-Token")
+		if err := json.NewDecoder(r.Body).Decode(&stub.lastImportBody); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		envelope(w, map[string]any{"imported": []any{map[string]any{"project": "demo", "source_path": "/state/imported-manifests/demo.yaml"}}})
 	})
 	mux.HandleFunc("GET /api/v1/deploy/validate", func(w http.ResponseWriter, r *http.Request) {
 		envelope(w, map[string]any{
@@ -246,6 +270,38 @@ func TestConfigNeverLeaksTokens(t *testing.T) {
 	authCfg, _ := data["auth"].(map[string]any)
 	if authCfg["enabled"] != true {
 		t.Fatalf("auth.enabled should be true, got %v", authCfg["enabled"])
+	}
+}
+
+func TestDiscoveryProxyAndImport(t *testing.T) {
+	env := newTestEnv(t, "deploy-secret")
+	cookie := login(t, env, "deploy-secret")
+	recorder := doJSON(t, env, http.MethodGet, "/api/orchestration/discovery", "", cookie)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("discovery status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"project":"demo"`) || !strings.Contains(recorder.Body.String(), "docker unavailable") {
+		t.Fatalf("discovery evidence/warnings lost: %s", recorder.Body.String())
+	}
+
+	payload := `{"root":"/srv/apps","items":[{"directory":"/srv/apps/demo","project":"demo","display_name":"Demo","manager":"manual","port":8080,"health_path":"/healthz","health_status":200}]}`
+	recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/discovery/import", payload, cookie)
+	if recorder.Code != http.StatusCreated || env.stub.lastImportToken != "deploy-secret" {
+		t.Fatalf("import proxy failed: %d token=%q body=%s", recorder.Code, env.stub.lastImportToken, recorder.Body.String())
+	}
+	if string(env.stub.lastImportBody) != payload {
+		t.Fatalf("import payload changed: %s", env.stub.lastImportBody)
+	}
+	if strings.Contains(recorder.Body.String(), "deploy-secret") {
+		t.Fatal("deploy token leaked to browser")
+	}
+}
+
+func TestDiscoveryImportFailsClosedWithoutToken(t *testing.T) {
+	env := newTestEnv(t, "")
+	recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/discovery/import", `{"root":"/srv/apps","items":[]}`)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503; body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 
