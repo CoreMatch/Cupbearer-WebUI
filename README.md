@@ -16,9 +16,9 @@ Armorial MaintenanceView gives Armorial operators one browser console for initia
 
 ## Learn more
 
-- [Cupbearer backend](https://github.com/CoreMatch/HA-Cupbearer) — deployment and delivery service
+- [Cupbearer backend](https://github.com/CoreMatch/Cupbearer) — deployment and delivery service
 - [Console frontend](frontend/src/) — browser interface source
-- [Armorial Cupbearer API contract](https://github.com/CoreMatch/HA-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
+- [Armorial Cupbearer API contract](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
 - [Deployer documentation](https://wiki.mcnb.dev/deploy/) — Armorial operations guidance
 
 ## Boundary

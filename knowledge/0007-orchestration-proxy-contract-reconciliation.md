@@ -9,7 +9,7 @@ Accepted (records current state)
 The orchestration operations surface was initially designed against an assumed
 Cupbearer contract, explicitly marked as assumptions pending the Cupbearer-side
 knowledge 0007. HA-Cupbearer has since shipped its bare-metal orchestration
-endpoints (`/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0007-bare-metal-orchestration-scope.md`),
+endpoints (`/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0007-bare-metal-orchestration-scope.md`),
 and this service's proxy was reconciled against the Cupbearer's actual code
 (`internal/server/handlers_deploy.go`, `internal/server/router.go`,
 `internal/orchestrator`) and re-verified against a live local Cupbearer
@@ -97,5 +97,5 @@ enabled, scanning this workspace; Tinyvisor reachable):
 - `internal/cupbearer/client.go` — upstream paths and `X-Deploy-Token` injection.
 - `internal/models/orchestration.go` — reconciled shapes.
 - `internal/server/orchestration_test.go` — stub-Cupbearer coverage of the same contract.
-- [xref] `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/internal/server/handlers_deploy.go` — upstream implementation.
-- [xref] `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0007-bare-metal-orchestration-scope.md` — upstream scope entry.
+- [xref] `/home/lnb/Desktop/HA/maintanance/Cupbearer/internal/server/handlers_deploy.go` — upstream implementation.
+- [xref] `/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0007-bare-metal-orchestration-scope.md` — upstream scope entry.

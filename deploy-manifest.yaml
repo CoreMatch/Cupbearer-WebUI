@@ -1,4 +1,4 @@
-# HA-Services-MaintenanceView 部署声明（deploy-manifest v1）
+# Cupbearer-WebUI 部署声明（deploy-manifest v1）
 # schema 依据：HA-Cupbearer internal/manifest/（SchemaVersion=1）
 manifest_version: 1
 kind: service
@@ -69,13 +69,20 @@ facts:
 baremetal:
   process:
     manager: aapanel
+    # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板项目名沿用
+    # project=ha-services-maintenance-view，project_exe 必须指向
+    # <root>/current/hasmv（现为扁平路径 /www/wwwroot/hasmv/hasmv，首次纳管
+    # 需把面板项目改指软链）。
+    panel: {}
   install:
     # PROD-FILEREFRESH-20261107 §1：二进制在位路径 /www/wwwroot/hasmv/hasmv
     root: /www/wwwroot/hasmv
     binary_name: hasmv
   artifact:
     source: local_path
-    local_path: /home/lnb/Desktop/HA/maintanance/HA-Services-MaintenanceView/build/hasmv
+    # 相对本仓根解析（原绝对路径指向已改名的 HA-Services-MaintenanceView
+    # 目录，仓更名后一直是悬空引用）。
+    local_path: build/hasmv
 
 container:
   enabled: false

@@ -24,7 +24,7 @@ Record the verified shape and the drift:
 - **Defaults in code** (`internal/models/config.go::DefaultConfig`):
   `version: "1"`, `server.listen: ":2771"`, `server.public_base_url:
   "http://127.0.0.1" + ":2771"`, `server.frontend_dist: "./frontend/dist"`,
-  `cupbearer.base_url: "http://127.0.0.1" + ":18080"`, `state.projects_path:
+  `cupbearer.base_url: "http://127.0.0.1" + ":2700"`, `state.projects_path:
   "./data/projects.json"`.
 - **Migration framework at version "1" with an empty chain**
   (`internal/config/migrations.go::ConfigVersion`,
@@ -39,8 +39,8 @@ Record the verified shape and the drift:
   - the Docker image `EXPOSE 2771` (`Dockerfile`);
   - the platform compose maps `${MAINTENANCEVIEW_PORT:-2771}` and renders a
     config with `listen: ":2771"` (HA-Cupbearer
-    `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/deploy/docker-compose.yml (field: MAINTENANCEVIEW_PORT)`,
-    `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`).
+    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/docker-compose.yml (field: MAINTENANCEVIEW_PORT)`,
+    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`).
   The former container default `:18081` was a documentation-era typo (all
   other services sit in the 27xx band) and is retired; remaining `18081`
   mentions are deliberate historical annotations only.
@@ -75,6 +75,6 @@ Record the verified shape and the drift:
   (carry the retired `:18081`; historical only).
 - `README.md` quick-start (`:2771`); `Dockerfile` (`EXPOSE 2771`);
   HA-Cupbearer
-  `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`
+  `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`
   (`listen: ":2771"`).
 - `config.example.yaml` — matches code defaults (`:2771`).

@@ -16,9 +16,9 @@ Armorial MaintenanceView 为 Armorial 运维人员提供一个浏览器控制台
 
 ## 进一步了解
 
-- [Cupbearer 后端](https://github.com/CoreMatch/HA-Cupbearer) — 部署与交付服务
+- [Cupbearer 后端](https://github.com/CoreMatch/Cupbearer) — 部署与交付服务
 - [控制台前端](frontend/src/) — 浏览器界面源码
-- [Armorial Cupbearer API 契约](https://github.com/CoreMatch/HA-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — 版本化集成接口
+- [Armorial Cupbearer API 契约](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — 版本化集成接口
 - [部署者文档](https://wiki.mcnb.dev/deploy/) — Armorial 运维指引
 
 ## 边界

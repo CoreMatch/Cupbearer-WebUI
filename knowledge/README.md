@@ -1,4 +1,4 @@
-# HA-Services-MaintenanceView Knowledge Base
+# Cupbearer-WebUI Knowledge Base
 
 ## Positioning
 
@@ -6,16 +6,16 @@ This directory is **the project's own notebook** — ADR-style records kept for
 self-hosting and maintenance of this service.
 
 - **This project is a work in progress.** Per the author's positioning it is
-  **not covered by any external contract**: HA-Contract states
-  "HA-Services-MaintenanceView exists in the ecosystem but is a
+  **not covered by any external contract**: MC-Contract states
+  "Cupbearer-WebUI exists in the ecosystem but is a
   work-in-progress project and is not covered by this contract"
-  (HA-Contract
-  `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0006-version-manifest.md::Purpose`).
+  (MC-Contract
+  `/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0006-version-manifest.md::Purpose`).
   Accordingly, these entries record **internal current state and direction
   only**, and must not be read as descriptions of achieved, guaranteed
   functionality.
 - The normative contracts for anything this service consumes live in
-  [Armorial Contract](https://github.com/CoreMatch/HA-Contract) (e.g. the version
+  [Armorial Contract](https://github.com/CoreMatch/MC-Contract) (e.g. the version
   manifest contract above). When an entry here conflicts with Armorial Contract,
   **fix the entry, not the contract**.
 - Every claim carries evidence (`file:line`). Claims that

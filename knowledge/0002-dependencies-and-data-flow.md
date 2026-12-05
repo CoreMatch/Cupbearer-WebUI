@@ -14,7 +14,7 @@ consumes the Cupbearer's `/api/v1/*` surface.
 Record the verified dependency and data-flow shape:
 
 - **Upstream: HA-Cupbearer (hard dependency).**
-  `cupbearer.base_url` (default `http://127.0.0.1` + `:18080`,
+  `cupbearer.base_url` (default `http://127.0.0.1` + `:2700`,
   `internal/models/config.go::DefaultConfig`). The client calls exactly
   three endpoints (`internal/cupbearer/client.go::Healthz`,
   `internal/cupbearer/client.go::Manifest`,
@@ -44,8 +44,9 @@ Record the verified dependency and data-flow shape:
 
 ## Consequences
 
-- Starting the Cupbearer first is a real prerequisite (README quick start
-  says so, `README.md:L14 fp=01ba4719`); without it the project list is unavailable.
+- Starting the Cupbearer first is a real prerequisite: without it the project
+  list is unavailable (the quick-start step said so at `README.md:L18-L18 @ 6f718d2`
+  before `9baa49c` rewrote the README opening).
 - Losing `data/projects.json` loses all saved deploy dirs/ports; there is no
   backup mechanism.
 - Download URLs shown in the UI are built by joining `cupbearer.base_url`

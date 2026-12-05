@@ -43,9 +43,9 @@ type DeployValidation struct {
 
 // DeployStatusReport 是 GET /api/v1/deploy/status 的 data 段。
 type DeployStatusReport struct {
-	GeneratedAt        string                 `json:"generated_at"`
-	TinyvisorReachable bool                   `json:"tinyvisor_reachable"`
-	Projects           []DeployProjectStatus  `json:"projects"`
+	GeneratedAt        string                `json:"generated_at"`
+	TinyvisorReachable bool                  `json:"tinyvisor_reachable"`
+	Projects           []DeployProjectStatus `json:"projects"`
 }
 
 type DeployProjectStatus struct {

@@ -11,8 +11,8 @@ Accepted (records current state; explicitly a snapshot of an unfinished project)
 
 ## Context
 
-HA-Services-MaintenanceView is described by its README as "the service-side
-WebUI host for HA deployment management" (`README.md (writing-time line ref, not anchored) ~ `HA-Services-MaintenanceView` is the service-sid`). HA-Contract
+Cupbearer-WebUI is described by its README as "the service-side
+WebUI host for HA deployment management" (`README.md (writing-time line ref, not anchored) ~ `Cupbearer-WebUI` is the service-sid`). MC-Contract
 explicitly excludes this project from the version-manifest contract and calls
 it work-in-progress. This entry inventories what exists and what does not,
 without dressing it up.
@@ -90,6 +90,6 @@ Record the honest inventory at HEAD.
   `internal/server/handlers_orchestration.go`, `internal/server/auth.go`,
   `frontend/src/App.tsx`, `frontend/src/OrchestrationView.tsx`,
   `frontend/src/BootstrapView.tsx` as cited above.
-- Contract exclusion: HA-Contract
-  `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0006-version-manifest.md (Purpose)`
+- Contract exclusion: MC-Contract
+  `/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0006-version-manifest.md (Purpose)`
   ("work-in-progress project and is not covered by this contract").

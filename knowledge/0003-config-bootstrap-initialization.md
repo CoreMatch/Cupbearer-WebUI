@@ -7,8 +7,8 @@ Accepted (records current state; limited coverage by design at this stage)
 ## Context
 
 "First-deployment configuration initialization" is explicitly **out of
-scope of the version-manifest contract** (HA-Contract
-`/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0006-version-manifest.md::Purpose`).
+scope of the version-manifest contract** (MC-Contract
+`/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0006-version-manifest.md::Purpose`).
 This service nonetheless implements a first-install config bootstrap for a
 few services. It is internal behavior, not a contract.
 
@@ -78,6 +78,6 @@ Record exactly what the bootstrap does and assumes:
 - `internal/server/handlers.go::InitializeProject` — initialize handler flow;
   `internal/server/handlers.go::collectDependencyPorts` — dependency port
   requirements.
-- Contract context: HA-Contract
-  `/home/lnb/Desktop/HA/maintanance/HA-Cupbearer/knowledge/0006-version-manifest.md::Purpose`
+- Contract context: MC-Contract
+  `/home/lnb/Desktop/HA/maintanance/Cupbearer/knowledge/0006-version-manifest.md::Purpose`
   (first-deployment config initialization is out of manifest scope).

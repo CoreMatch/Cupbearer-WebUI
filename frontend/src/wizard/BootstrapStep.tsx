@@ -85,7 +85,7 @@ type PublicUrlField = {
 //   HA-Cupbearer/internal/bootstrap/render.go 变量字典 ——
 //   HRPAUTH_PORT=2778、YGG_PORT=2770、HASKINPROXY_PORT=2702、
 //   WINNERPROXY_PORT=2777、MAINTENANCEVIEW_PORT=2771、WEBUI_PORT=8080；
-//   与 HA-Cupbearer/deploy/.env.example、deploy/docker-compose.yml 的默认一致。
+//   与 Cupbearer/deploy/.env.example、deploy/docker-compose.yml 的默认一致。
 // 生产部署把这些换成真实域名（可带反向代理路径，如 YGG 挂在 /yggdrasil-api）。
 const PUBLIC_URL_FIELDS: PublicUrlField[] = [
   {

@@ -60,7 +60,7 @@ func DefaultConfig() *Config {
 			CookieSecure:   false,
 		},
 		Cupbearer: CupbearerConfig{
-			BaseURL: "http://127.0.0.1:18080",
+			BaseURL: "http://127.0.0.1:2700",
 		},
 		State: StateConfig{
 			ProjectsPath: "./data/projects.json",

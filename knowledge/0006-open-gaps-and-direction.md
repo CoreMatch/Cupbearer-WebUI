@@ -50,7 +50,7 @@ Record the gaps as-is.
   from code.
 - **`public_base_url` (0005):** reserved for future redirects/links, or
   vestigial?
-- **Relationship to HA-Contract:** if/when this project stabilizes, whether
+- **Relationship to MC-Contract:** if/when this project stabilizes, whether
   its API should be contracted at all remains the author's call; today it is
   explicitly excluded.
 

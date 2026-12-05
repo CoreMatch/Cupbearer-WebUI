@@ -104,7 +104,7 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "frontend build not found",
-			"hint":    "run npm install && npm run build in HA-Services-MaintenanceView/frontend (Armorial MaintenanceView)",
+			"hint":    "run npm install && npm run build in Cupbearer-WebUI/frontend (Armorial MaintenanceView)",
 		})
 	})
 
