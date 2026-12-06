@@ -368,6 +368,16 @@ export type BootstrapRun = {
   finished_at?: string;
 };
 
+// 全局发布通道（契约 1.11.0）：一个常驻值，作用于所有走 Grail 取件的
+// 裸金属项目；"default" = 不覆盖（各项目沿用清单声明）。容器路径不使用
+// Grail 渠道，界面锁定为 Release。
+export type ReleaseChannel = "default" | "release" | "candidate" | "ci";
+
+export type ReleaseChannelView = {
+  channel: string;
+  available: string[];
+};
+
 export const api = {
   session: () => requestEnvelope<SessionStatus>("/api/session"),
   login: (token: string) =>
@@ -444,6 +454,17 @@ export const api = {
         body: JSON.stringify({}),
       })
     ),
+
+  // 全局发布通道（一次改全部项目，下次部署生效）。
+  releaseChannelGet: async () => {
+    const view = await requestEnvelope<ReleaseChannelView>("/api/orchestration/release-channel");
+    return { ...view, available: view.available ?? [] };
+  },
+  releaseChannelSet: (channel: ReleaseChannel) =>
+    requestEnvelope<ReleaseChannelView>("/api/orchestration/release-channel", {
+      method: "POST",
+      body: JSON.stringify({ channel }),
+    }),
 
   // 首次运行初始化（向导）。
   bootstrapStatus: () => requestEnvelope<BootstrapStatus>("/api/bootstrap/status"),

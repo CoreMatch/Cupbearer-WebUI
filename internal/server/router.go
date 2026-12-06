@@ -68,6 +68,8 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			orchestration.POST("/deploy", handler.TriggerDeploy)
 			orchestration.POST("/rollback", handler.TriggerRollback)
 			orchestration.POST("/container-trigger", handler.TriggerContainerDeploy)
+			orchestration.GET("/release-channel", handler.GetOrchestrationReleaseChannel)
+			orchestration.POST("/release-channel", handler.SetOrchestrationReleaseChannel)
 		}
 
 		// 首次运行初始化向导（一键开荒）：透传 Cupbearer bootstrap 层。

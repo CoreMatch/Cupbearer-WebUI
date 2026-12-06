@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +30,8 @@ type stubCupbearer struct {
 	lastImportToken    string
 	lastImportBody     json.RawMessage
 	lastPreflightQuery string
+	lastChannelToken   string
+	lastChannelBody    string
 	deployReject       int             // 非 0 时 POST run 返回该状态码
 	deployRejectData   json.RawMessage // 伴随拒绝响应的 data 段
 }
@@ -163,6 +167,24 @@ func newStubCupbearer(t *testing.T) *stubCupbearer {
 		stub.lastContainerToken = r.Header.Get("X-Deploy-Token")
 		w.WriteHeader(http.StatusAccepted)
 		envelope(w, map[string]any{"id": "run-1-ct", "type": "container-trigger", "state": "running"})
+	})
+	channelVocab := []string{"default", "release", "candidate", "ci"}
+	mux.HandleFunc("GET /api/v1/deploy/release-channel", func(w http.ResponseWriter, r *http.Request) {
+		envelope(w, map[string]any{"channel": "default", "available": channelVocab})
+	})
+	mux.HandleFunc("POST /api/v1/deploy/release-channel", func(w http.ResponseWriter, r *http.Request) {
+		stub.lastChannelToken = r.Header.Get("X-Deploy-Token")
+		body, _ := io.ReadAll(r.Body)
+		stub.lastChannelBody = string(body)
+		var req struct {
+			Channel string `json:"channel"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil || !slices.Contains(channelVocab, req.Channel) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "invalid channel"})
+			return
+		}
+		envelope(w, map[string]any{"channel": req.Channel, "available": channelVocab})
 	})
 	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) {
 		envelope(w, map[string]any{"service": "ha-cupbearer"})
@@ -533,6 +555,82 @@ func TestContainerTriggerForwardsToken(t *testing.T) {
 	data := decodeData(t, recorder)
 	if data["type"] != "container-trigger" {
 		t.Fatalf("run snapshot type = %v", data["type"])
+	}
+}
+
+// --- 全局发布通道透传（契约 1.11.0） ---
+
+func TestReleaseChannelPassthrough(t *testing.T) {
+	env := newTestEnv(t, "deploy-secret")
+	cookie := login(t, env, "deploy-secret")
+
+	recorder := doJSON(t, env, http.MethodGet, "/api/orchestration/release-channel", "", cookie)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	data := decodeData(t, recorder)
+	if data["channel"] != "default" {
+		t.Fatalf("channel = %v, want default", data["channel"])
+	}
+	available, _ := data["available"].([]any)
+	if len(available) != 4 {
+		t.Fatalf("available = %v, want 4 options", data["available"])
+	}
+
+	recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/release-channel", `{"channel":"candidate"}`, cookie)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("POST status = %d; body=%s", recorder.Code, recorder.Body.String())
+	}
+	if env.stub.lastChannelToken != "deploy-secret" {
+		t.Fatalf("deploy token not injected: %q", env.stub.lastChannelToken)
+	}
+	if env.stub.lastChannelBody != `{"channel":"candidate"}` {
+		t.Fatalf("body not forwarded verbatim: %s", env.stub.lastChannelBody)
+	}
+	data = decodeData(t, recorder)
+	if data["channel"] != "candidate" {
+		t.Fatalf("echoed channel = %v", data["channel"])
+	}
+	if strings.Contains(recorder.Body.String(), "deploy-secret") {
+		t.Fatal("deploy token leaked to browser")
+	}
+}
+
+func TestReleaseChannelGuards(t *testing.T) {
+	// 无会话拒绝。
+	env := newTestEnv(t, "deploy-secret")
+	recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/release-channel", `{"channel":"release"}`)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("sessionless POST status = %d, want 401", recorder.Code)
+	}
+	if env.stub.lastChannelToken != "" {
+		t.Fatal("sessionless POST reached Cupbearer")
+	}
+
+	// 未配置部署凭据 fail-closed。
+	env = newTestEnv(t, "")
+	recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/release-channel", `{"channel":"release"}`)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("tokenless POST status = %d, want 503", recorder.Code)
+	}
+
+	// 非法请求体在本地拦截（不发上游）。
+	env = newTestEnv(t, "deploy-secret")
+	cookie := login(t, env, "deploy-secret")
+	for _, invalid := range []string{``, `{invalid`} {
+		recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/release-channel", invalid, cookie)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid body status = %d, want 400; body=%s", recorder.Code, recorder.Body.String())
+		}
+	}
+	if env.stub.lastChannelToken != "" {
+		t.Fatal("locally rejected POST reached Cupbearer")
+	}
+
+	// 上游枚举拒绝透传为 400。
+	recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/release-channel", `{"channel":"nightly"}`, cookie)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("upstream-rejected status = %d, want 400; body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 
