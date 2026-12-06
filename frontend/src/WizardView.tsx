@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Banner, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ha/ui";
 import { api } from "./api";
 import PathStep from "./wizard/PathStep";
+import ChannelStep from "./wizard/ChannelStep";
 import SelfCheckStep from "./wizard/SelfCheckStep";
 import BootstrapStep from "./wizard/BootstrapStep";
 import SourceStep from "./wizard/SourceStep";
@@ -15,6 +16,7 @@ import {
   defaultWizardState,
   loadWizardState,
   saveWizardState,
+  type ReleaseChannel,
   type StepId,
   type WizardState,
 } from "./wizard/state";
@@ -34,6 +36,7 @@ export default function WizardView() {
     return loaded.step !== "path" || loaded.path !== null || loaded.skipped.length > 0;
   });
   const [selfCheckPassed, setSelfCheckPassed] = useState<boolean | null>(null);
+  const [channelSaved, setChannelSaved] = useState<boolean | null>(null);
   const [bootstrapDone, setBootstrapDone] = useState<boolean | null>(null);
   const [preflightPassed, setPreflightPassed] = useState<boolean | null>(null);
   const [executeOk, setExecuteOk] = useState<boolean | null>(null);
@@ -84,6 +87,7 @@ export default function WizardView() {
     clearWizardState();
     setState(defaultWizardState());
     setSelfCheckPassed(null);
+    setChannelSaved(null);
     setBootstrapDone(null);
     setPreflightPassed(null);
     setExecuteOk(null);
@@ -94,6 +98,8 @@ export default function WizardView() {
     switch (state.step) {
       case "path":
         return state.path !== null;
+      case "channel":
+        return channelSaved === true;
       case "selfcheck":
         return selfCheckPassed === true;
       case "bootstrap":
@@ -109,7 +115,7 @@ export default function WizardView() {
       default:
         return false;
     }
-  }, [state.step, state.path, selfCheckPassed, bootstrapDone, preflightPassed, executeOk]);
+  }, [state.step, state.path, state.releaseChannel, channelSaved, selfCheckPassed, bootstrapDone, preflightPassed, executeOk]);
 
   function stepMark(id: StepId): "done" | "current" | "skipped" | "todo" {
     const idx = STEP_ORDER.indexOf(id);
@@ -179,6 +185,14 @@ export default function WizardView() {
 
         {state.step === "path" ? (
           <PathStep path={state.path} onChoose={(path) => patch({ path })} />
+        ) : null}
+        {state.step === "channel" ? (
+          <ChannelStep
+            path={state.path}
+            channel={state.releaseChannel}
+            onChoose={(releaseChannel: ReleaseChannel) => patch({ releaseChannel })}
+            onSaved={setChannelSaved}
+          />
         ) : null}
         {state.step === "selfcheck" ? (
           <SelfCheckStep path={state.path} onResult={setSelfCheckPassed} />

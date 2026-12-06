@@ -34,6 +34,7 @@ import {
   type DeployStatusReport,
   type DeployValidation,
   type PreflightReport,
+  type ReleaseChannel,
   type Run,
   type RunProjectResult,
   type RunSummary,
@@ -125,6 +126,99 @@ function failureMessage(err: unknown): string {
     return err.message;
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+// ReleaseChannelPanel：全局发布通道常驻值（契约 1.11.0）。一次修改即
+// 作用于全部走 Grail 取件的裸金属项目（不存在按项目钦点通道）；修改只更新
+// 常驻值、下次部署生效——不触发自动重部、绝不回写任何项目的
+// deploy-manifest.yaml。Docker/容器路径不使用 Grail 渠道（产物为镜像
+// 引用），容器链路的通道仅限 Release。
+const CHANNEL_LABELS: Record<string, string> = {
+  default: "默认（各项目清单声明）",
+  release: "Release",
+  candidate: "Candidate",
+  ci: "CI",
+};
+
+function ReleaseChannelPanel() {
+  const [current, setCurrent] = useState<string | null>(null);
+  const [available, setAvailable] = useState<string[]>([]);
+  const [choice, setChoice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const view = await api.releaseChannelGet();
+      setCurrent(view.channel);
+      setAvailable(view.available.length > 0 ? view.available : ["default", "release", "candidate", "ci"]);
+      setChoice(view.channel);
+    } catch (err) {
+      setLoadError(failureMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save() {
+    if (!choice) {
+      return;
+    }
+    setBusy(true);
+    setSaveError(null);
+    setSavedNotice(null);
+    try {
+      const view = await api.releaseChannelSet(choice as ReleaseChannel);
+      setCurrent(view.channel);
+      setSavedNotice(`已保存为全局通道「${CHANNEL_LABELS[view.channel] ?? view.channel}」：将在下次部署生效（不触发自动重部，不回写项目清单）。`);
+    } catch (err) {
+      setSaveError(failureMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel className="px-8 py-6">
+      <h2 className="mb-1 text-xl font-bold text-ink">全局发布通道（Grail）</h2>
+      <p className="mb-4 text-sm text-ink-muted">
+        当前常驻值：<span className="font-semibold text-ink">{current ? CHANNEL_LABELS[current] ?? current : "—"}</span>
+        　·　一次修改即对全部 Grail 取件项目同时生效；Docker/容器路径不走 Grail 渠道，通道仅限 Release。
+      </p>
+      {loadError ? <SectionError message={loadError} onRetry={() => void load()} /> : null}
+      {!loadError ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {available.map((channel) => (
+              <Button
+                key={channel}
+                size="sm"
+                variant={choice === channel ? "primary" : "outline"}
+                onClick={() => {
+                  setChoice(channel);
+                  setSavedNotice(null);
+                }}
+              >
+                {CHANNEL_LABELS[channel] ?? channel}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <Button variant="primary" onClick={() => void save()} disabled={busy || !choice || choice === current}>
+              {busy ? "保存中…" : "保存通道（全部项目）"}
+            </Button>
+            {savedNotice ? <span className="text-sm text-ok">{savedNotice}</span> : null}
+          </div>
+          {saveError ? <p className="text-sm text-danger">保存失败：{saveError}</p> : null}
+        </div>
+      ) : null}
+    </Panel>
+  );
 }
 
 // ErrorPayload 渲染后端失败响应里的分项内容：校验分项错误（字符串列表）、
@@ -517,6 +611,9 @@ export default function OrchestrationView() {
           <div className="mt-4 text-sm text-ink-faint">状态采集时间：{formatTime(status.generated_at)}</div>
         ) : null}
       </Panel>
+
+      {/* 全局发布通道（Grail） */}
+      <ReleaseChannelPanel />
 
       {/* Manifest 校验结果 */}
       <Panel className="px-8 py-6">

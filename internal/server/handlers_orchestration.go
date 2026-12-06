@@ -253,6 +253,36 @@ func (h *Handler) TriggerRollback(c *gin.Context) {
 	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("rollback run started", raw))
 }
 
+// GetOrchestrationReleaseChannel 透传全局发布通道常驻值与可选词表（只读）。
+func (h *Handler) GetOrchestrationReleaseChannel(c *gin.Context) {
+	raw, uerr := h.client.ReleaseChannelRaw(c.Request.Context())
+	writeRawPassthrough(c, "release channel fetched", raw, uerr)
+}
+
+// SetOrchestrationReleaseChannel 写入全局发布通道：一次改全部项目、
+// 下次部署生效、不回写清单。部署凭据由本进程注入，不离开后端。
+func (h *Handler) SetOrchestrationReleaseChannel(c *gin.Context) {
+	if !h.client.TokenConfigured() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"success": false,
+			"message": "本实例未配置部署凭据（cupbearer.token），无法修改发布通道",
+		})
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<16)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil || len(body) == 0 || !json.Valid(body) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid release-channel payload"})
+		return
+	}
+	raw, uerr := h.client.SetReleaseChannelRaw(c.Request.Context(), json.RawMessage(body))
+	if uerr != nil {
+		writeUpstreamError(c, uerr)
+		return
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope("release channel updated", raw))
+}
+
 // TriggerContainerDeploy 触发容器路径的一键触发（栈级：按清单已发布镜像
 // 引用生成 compose override 并 up -d）。Cupbearer 报告栈级结果。
 func (h *Handler) TriggerContainerDeploy(c *gin.Context) {

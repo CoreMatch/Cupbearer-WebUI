@@ -9,8 +9,15 @@
 
 export type DeployPath = "baremetal" | "container";
 
+// 全局发布通道（契约 1.11.0）：null = 向导内尚未选择；"default" = 显式
+// 选择"不覆盖"（各项目沿用清单声明的 Grail 渠道）。
+export type ReleaseChannel = "default" | "release" | "candidate" | "ci";
+
+export const RELEASE_CHANNELS: ReleaseChannel[] = ["default", "release", "candidate", "ci"];
+
 export type StepId =
   | "path"
+  | "channel"
   | "selfcheck"
   | "bootstrap"
   | "source"
@@ -20,6 +27,7 @@ export type StepId =
 
 export const STEP_ORDER: StepId[] = [
   "path",
+  "channel",
   "selfcheck",
   "bootstrap",
   "source",
@@ -32,6 +40,10 @@ export const STEP_META: Record<StepId, { title: string; why: string }> = {
   path: {
     title: "选择部署路径",
     why: "裸金属与容器是两条互斥的链路：裸金属由 Cupbearer 切换版本目录，再通过 Tinyvisor 或宝塔守卫重启；容器由 compose 模板承载，Cupbearer 只做一键触发。配置渲染、基础设施连接形态、执行入口都随路径不同，所以必须先选定、且一次部署只走一条。",
+  },
+  channel: {
+    title: "发布通道",
+    why: "走 Grail 取件的裸金属项目共用一个全局发布通道（release / candidate / ci）。开荒时必须显式选择：选「默认」即不覆盖，各项目沿用自家清单声明的渠道；选显式渠道则一次作用于全部项目（下次部署生效，绝不回写任何项目清单）。注意：Docker/容器路径不使用 Grail 渠道（产物走镜像），容器链路下通道锁定为 Release，candidate/ci 不可选。",
   },
   selfcheck: {
     title: "环境与依赖自检",
@@ -67,6 +79,8 @@ export type DbPolicy = "" | "skip" | "reuse" | "takeover";
 export type WizardState = {
   step: StepId;
   path: DeployPath | null;
+  // 全局发布通道：null = 尚未选择（开荒必选步未完成）。
+  releaseChannel: ReleaseChannel | null;
   skipped: StepId[];
   // bootstrap 步骤的人填输入（刷新不丢）。
   bootstrapInputs: {
@@ -93,6 +107,7 @@ export function defaultWizardState(): WizardState {
   return {
     step: "path",
     path: null,
+    releaseChannel: null,
     skipped: [],
     bootstrapInputs: {
       urls: {},
@@ -124,6 +139,9 @@ export function loadWizardState(): WizardState {
     return {
       ...base,
       ...parsed,
+      releaseChannel: RELEASE_CHANNELS.includes(parsed.releaseChannel as ReleaseChannel)
+        ? (parsed.releaseChannel as ReleaseChannel)
+        : null,
       bootstrapInputs: { ...base.bootstrapInputs, ...(parsed.bootstrapInputs ?? {}) },
       skipped: Array.isArray(parsed.skipped) ? parsed.skipped : [],
       step: STEP_ORDER.includes(parsed.step as StepId) ? (parsed.step as StepId) : "path",

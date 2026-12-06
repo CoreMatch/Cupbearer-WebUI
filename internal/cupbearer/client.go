@@ -157,6 +157,17 @@ func (c *Client) TriggerContainerDeploy(ctx context.Context) (json.RawMessage, *
 	return c.doRaw(ctx, http.MethodPost, "/api/v1/deploy/container/trigger", struct{}{}, true)
 }
 
+// ReleaseChannelRaw 透传全局发布通道常驻值与可选词表（只读，契约 1.11.0）。
+func (c *Client) ReleaseChannelRaw(ctx context.Context) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/release-channel", nil, false)
+}
+
+// SetReleaseChannelRaw 写入全局发布通道（一次改全部项目，Cupbearer 侧
+// 落盘持久、下次部署生效；不回写任何项目清单）。
+func (c *Client) SetReleaseChannelRaw(ctx context.Context, body json.RawMessage) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodPost, "/api/v1/deploy/release-channel", body, true)
+}
+
 // --- 首次运行初始化（向导）端点：/api/v1/deploy/bootstrap/* ---
 
 // BootstrapStatusRaw 透传初始化层现状与向导元数据（只读）。
