@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Banner, Button, Panel, Spinner, Table, Td, Th } from "@ha/ui";
-import { api, managerLabel, type DeployStatusReport } from "../api";
+import { api, isDeployable, managerLabel, processManagerLabel, processManagers, type DeployManifests, type DeployStatusReport } from "../api";
 import type { DeployPath } from "./state";
 
-// 第 7 步：健康确认（终局）。部署完成的标志不是命令返回，而是
-// 声明版本=活跃版本、进程活着、健康探测通过。失败的项目在这里显形。
+// 第 7 步：确认纳管项目的活跃版本与健康状态。
 
 export default function HealthStep({ path }: { path: DeployPath | null }) {
+  const [manifests, setManifests] = useState<DeployManifests | null>(null);
   const [status, setStatus] = useState<DeployStatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -15,7 +15,9 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
     setLoading(true);
     setError(null);
     try {
-      setStatus(await api.orchestrationStatus());
+      const [report, entries] = await Promise.all([api.orchestrationStatus(), api.orchestrationManifests()]);
+      setStatus(report);
+      setManifests(entries);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -49,20 +51,28 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
     return null;
   }
 
-  const managed = status.projects.filter((p) => !p.foreign && p.manager === "tinyvisor");
-  const healthyCount = managed.filter((p) => p.healthy === true).length;
-  const versionAligned = managed.filter((p) => p.active_version && p.active_version === p.declared_version).length;
+  const managedEntries = new Map(manifests?.projects.filter(isDeployable).map((entry) => [entry.project, entry]));
+  const managed = status.projects.filter((project) => managedEntries.has(project.project));
+  const healthyCount = managed.filter((project) => project.healthy === true).length;
+  const knownVersion = (project: DeployStatusReport["projects"][number]) => {
+    const version = project.active_version;
+    return Boolean(version && (
+      version === project.declared_version ||
+      managedEntries.get(project.project)?.available_versions?.includes(version)
+    ));
+  };
+  const versionAligned = managed.filter(knownVersion).length;
   const allGood = managed.length > 0 && healthyCount === managed.length && versionAligned === managed.length;
 
   return (
     <div className="space-y-4">
       {managed.length === 0 ? (
         <Banner tone="warn">
-          没有 Tinyvisor 管理的项目可确认。{path === "container" ? "容器路径的栈状态以 compose/容器自身为准；本表仅反映 Cupbearer 视角。" : "回到第 4 步检查清单。"}
+          没有受 Cupbearer 管理的项目可确认。{path === "container" ? "容器路径的栈状态以 compose/容器自身为准；本表仅反映 Cupbearer 视角。" : "回到第 4 步检查清单。"}
         </Banner>
       ) : allGood ? (
         <Banner tone="ok">
-          终局核对通过：{managed.length} 个受管项目全部 声明版本=活跃版本 且健康探测通过。服务已跑起来。
+          终局核对通过：{managed.length} 个受管项目都在运行已登记的版本，且健康探测通过。
         </Banner>
       ) : (
         <Banner tone="danger">
@@ -71,9 +81,9 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
         </Banner>
       )}
 
-      {!status.tinyvisor_reachable ? (
-        <Banner tone="warn">Tinyvisor 当前不可达：进程状态可能过期，健康列为探测结果。</Banner>
-      ) : null}
+      {processManagers(status).filter(({ reachable }) => !reachable).map(({ manager }) => (
+        <Banner key={manager} tone="warn">守护进程不可达（{processManagerLabel(manager)}）。</Banner>
+      ))}
 
       <Panel>
         <Table>
@@ -97,14 +107,14 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
                   ) : null}
                 </Td>
                 <Td>
-                  <Badge tone={project.foreign ? "warn" : project.manager === "tinyvisor" ? "accent" : "neutral"}>
+                  <Badge tone={project.foreign ? "warn" : managedEntries.has(project.project) ? "accent" : "neutral"}>
                     {managerLabel(project.manager, project.kind)}
                   </Badge>
                 </Td>
                 <Td className="font-mono">{project.declared_version || "—"}</Td>
                 <Td className="font-mono">
                   {project.active_version || "—"}
-                  {project.active_version && project.active_version !== project.declared_version ? (
+                  {project.active_version && managedEntries.has(project.project) && !knownVersion(project) ? (
                     <Badge className="ml-2" tone="danger">
                       未对齐
                     </Badge>

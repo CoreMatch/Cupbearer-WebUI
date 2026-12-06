@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Banner, Button, Inset, Panel, Spinner, type BadgeTone } from "@ha/ui";
-import { api, ApiError } from "../api";
+import { api, ApiError, processManagerLabel, processManagers } from "../api";
 import type { DeployPath } from "./state";
 
 // 第 2 步：环境与依赖自检。聚合现有只读端点（healthz / bootstrap status /
@@ -158,28 +158,16 @@ export default function SelfCheckStep({
       });
     }
 
-    // 4. Tinyvisor 可达（裸金属链路必需；容器链路不依赖）。
+    // 4. 记录当前使用的守护进程状态。
     if (orchestrationOn) {
       try {
         const status = await api.orchestrationStatus();
-        if (path === "container") {
+        for (const { manager, reachable } of processManagers(status)) {
           found.push({
-            name: "Tinyvisor（容器链路不依赖）",
-            status: status.tinyvisor_reachable ? "ok" : "warn",
-            detail: status.tinyvisor_reachable ? "可达（容器链路用不到，仅记录）" : "不可达（容器链路用不到，仅记录）",
+            name: `守护进程（${processManagerLabel(manager)}）`,
+            status: reachable ? "ok" : "warn",
+            detail: reachable ? "可达" : "不可达。部署预检会检查所选项目需要的管理通道。",
           });
-        } else {
-          found.push(
-            status.tinyvisor_reachable
-              ? { name: "Tinyvisor 可达", status: "ok", detail: "进程管理链路可用" }
-              : {
-                  name: "Tinyvisor 可达",
-                  status: "fail",
-                  detail: "不可达：裸金属部署无法重启进程",
-                  nextAction:
-                    "在目标机启动 Tinyvisor，并核对 Cupbearer 凭据文件的 tinyvisor_api_key 与 Tinyvisor 配置的 apiKey 一致（两端各一份，必须相同）。",
-                }
-          );
         }
       } catch (err) {
         found.push({

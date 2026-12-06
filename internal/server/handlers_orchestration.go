@@ -2,11 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"HA-Services-MaintenanceView/internal/cupbearer"
@@ -116,6 +118,9 @@ func (h *Handler) GetOrchestrationPreflight(c *gin.Context) {
 	if group := strings.TrimSpace(c.Query("group")); group != "" {
 		query.Set("group", group)
 	}
+	if targets := c.Query("target_versions"); targets != "" {
+		query.Set("target_versions", targets)
+	}
 	scope := ""
 	if encoded := query.Encode(); encoded != "" {
 		scope = "?" + encoded
@@ -179,16 +184,16 @@ func (h *Handler) TriggerDiscoveryImport(c *gin.Context) {
 	c.Data(http.StatusCreated, "application/json; charset=utf-8", mustEnvelope("discovered projects imported", raw))
 }
 
-// TriggerDeploy 触发部署：先过 manager 闸门，再由服务端注入凭据转发。
+// TriggerDeploy 按 Cupbearer 提供的能力检查部署请求，再注入部署凭据。
 // 上游直接返回运行快照（202）。
 func (h *Handler) TriggerDeploy(c *gin.Context) {
 	var input models.RunOptions
-	if err := c.ShouldBindJSON(&input); err != nil {
-		// 与上游一致：空体 = 全量部署。
-		input = models.RunOptions{}
+	if err := c.ShouldBindJSON(&input); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid deploy payload"})
+		return
 	}
 
-	if rejected := h.gateManagedProjects(c, input.Projects); rejected {
+	if rejected := h.gateProjectActions(c, input.Projects, input.TargetVersions, false); rejected {
 		return
 	}
 
@@ -209,7 +214,7 @@ func (h *Handler) TriggerDeploy(c *gin.Context) {
 	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("deploy run started", raw))
 }
 
-// TriggerRollback 触发回滚（单项目 + 可选级联）：同样先过 manager 闸门。
+// TriggerRollback 按 Cupbearer 提供的能力检查回滚请求。
 func (h *Handler) TriggerRollback(c *gin.Context) {
 	var input models.RollbackRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -227,7 +232,7 @@ func (h *Handler) TriggerRollback(c *gin.Context) {
 		return
 	}
 
-	if rejected := h.gateManagedProjects(c, []string{input.Project}); rejected {
+	if rejected := h.gateProjectActions(c, []string{input.Project}, nil, true); rejected {
 		return
 	}
 
@@ -249,8 +254,7 @@ func (h *Handler) TriggerRollback(c *gin.Context) {
 }
 
 // TriggerContainerDeploy 触发容器路径的一键触发（栈级：按清单已发布镜像
-// 引用生成 compose override 并 up -d）。栈级动作不逐项目过 manager 闸门，
-// 上游对缺引用/孤儿容器的语义自行报告；凭据仍由服务端注入。
+// 引用生成 compose override 并 up -d）。Cupbearer 报告栈级结果。
 func (h *Handler) TriggerContainerDeploy(c *gin.Context) {
 	if !h.client.TokenConfigured() {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -269,13 +273,9 @@ func (h *Handler) TriggerContainerDeploy(c *gin.Context) {
 	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("container trigger started", raw))
 }
 
-// gateManagedProjects 对显式列出的项目做 manager 闸门：
-// 只有 manager == tinyvisor 的项目允许部署/回滚；aapanel/manual（面板或
-// 人工管理）与 external（外部依赖）一律拒绝——状态必须说实话，不能给
-// 操作员看似可用的入口。Projects 为空（= 全量）时由 Cupbearer 侧的
-// foreign 只读语义兜底。已拒绝时写入 409 响应并返回 true。
-func (h *Handler) gateManagedProjects(c *gin.Context, projects []string) bool {
-	if len(projects) == 0 {
+// gateProjectActions uses the same Cupbearer capability fields as the browser.
+func (h *Handler) gateProjectActions(c *gin.Context, projects []string, targets map[string]string, rollback bool) bool {
+	if len(projects) == 0 && len(targets) == 0 {
 		return false
 	}
 
@@ -284,49 +284,45 @@ func (h *Handler) gateManagedProjects(c *gin.Context, projects []string) bool {
 		writeUpstreamError(c, uerr)
 		return true
 	}
-
-	type entry struct {
-		manager string
-		kind    string
-	}
-	known := make(map[string]entry, len(manifests.Projects))
-	for _, project := range manifests.Projects {
-		known[project.Project] = entry{manager: project.Manager, kind: project.Kind}
+	known := make(map[string]models.DeployManifestEntry, len(manifests.Projects))
+	for _, entry := range manifests.Projects {
+		known[entry.Project] = entry
 	}
 
 	type rejection struct {
 		Project string `json:"project"`
 		Reason  string `json:"reason"`
 	}
-	rejections := make([]rejection, 0)
+	var rejections []rejection
 	for _, name := range projects {
-		info, exists := known[name]
-		if !exists {
-			rejections = append(rejections, rejection{
-				Project: name,
-				Reason:  "项目未在编排 Manifest 中声明",
-			})
+		entry, exists := known[name]
+		switch {
+		case !exists:
+			rejections = append(rejections, rejection{name, "项目未在编排 Manifest 中声明"})
+		case (rollback && entry.CanRollback) || (!rollback && entry.CanDeploy):
 			continue
+		case entry.Kind == "external":
+			rejections = append(rejections, rejection{name, "外部依赖没有部署或回滚动作"})
+		default:
+			rejections = append(rejections, rejection{name, "Cupbearer 未授予此项目该操作能力"})
 		}
-		if info.manager == models.ManagerTinyvisor {
-			continue
+	}
+	for name, version := range targets {
+		entry := known[name]
+		if !entry.CanDeploy || !slices.Contains(entry.AvailableVersions, version) {
+			rejections = append(rejections, rejection{name, fmt.Sprintf("目标版本 %q 当前不可选", version)})
 		}
-		reason := fmt.Sprintf("该项目进程由 %s 管理（非本系统管辖），不可在此部署或回滚", info.manager)
-		if info.kind == "external" || info.manager == "" {
-			reason = "该项目为外部依赖（无进程生命周期），不存在部署或回滚动作"
-		}
-		rejections = append(rejections, rejection{Project: name, Reason: reason})
 	}
 
-	if len(rejections) > 0 {
-		c.JSON(http.StatusConflict, gin.H{
-			"success": false,
-			"message": "部分项目不属于本系统管辖，操作被拒绝",
-			"data":    gin.H{"rejections": rejections},
-		})
-		return true
+	if len(rejections) == 0 {
+		return false
 	}
-	return false
+	c.JSON(http.StatusConflict, gin.H{
+		"success": false,
+		"message": "Cupbearer 当前不支持所选操作或目标版本",
+		"data":    gin.H{"rejections": rejections},
+	})
+	return true
 }
 
 // GetRequestLog 返回代理请求日志（最新在前）。

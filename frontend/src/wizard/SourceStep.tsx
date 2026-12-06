@@ -244,7 +244,7 @@ export default function SourceStep({ path }: { path: DeployPath | null }) {
                       <div className="font-mono text-sm text-ink-faint">{entry.project}</div>
                     </Td>
                     <Td>
-                      <Badge tone={entry.manager === "tinyvisor" ? "accent" : entry.kind === "external" ? "neutral" : "warn"}>
+                      <Badge tone={entry.can_deploy ? "accent" : entry.kind === "service" ? "warn" : "neutral"}>
                         {managerLabel(entry.manager, entry.kind)}
                       </Badge>
                     </Td>

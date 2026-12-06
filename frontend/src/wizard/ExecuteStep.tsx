@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Banner, Button, Inset, Panel, Spinner, type BadgeTone } from "@ha/ui";
-import { api, ApiError, isDeployable, type DeployManifests, type Run, type UpstreamErrorData } from "../api";
+import { api, ApiError, isDeployable, type DeployManifests, type DeployStatusReport, type Run, type UpstreamErrorData } from "../api";
+import DeployVersionPicker from "../DeployVersionPicker";
 import type { DeployPath } from "./state";
 
 // 第 6 步：执行。裸金属 = 勾选项目触发部署运行（建议先演练）；
@@ -62,6 +63,8 @@ export default function ExecuteStep({
 }) {
   const [manifests, setManifests] = useState<DeployManifests | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
+  const [targetVersions, setTargetVersions] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<DeployStatusReport | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [autoRollback, setAutoRollback] = useState(true);
   const [run, setRun] = useState<Run | null>(null);
@@ -74,6 +77,7 @@ export default function ExecuteStep({
       .orchestrationManifests()
       .then(setManifests)
       .catch(() => setManifests(null));
+    api.orchestrationStatus().then(setStatus).catch(() => setStatus(null));
     return () => {
       if (pollRef.current) window.clearInterval(pollRef.current);
     };
@@ -118,6 +122,9 @@ export default function ExecuteStep({
           ? await api.triggerContainerDeploy()
           : await api.triggerDeploy({
               projects: selection.length > 0 ? selection : undefined,
+              target_versions: Object.fromEntries(
+                selection.filter((project) => targetVersions[project]).map((project) => [project, targetVersions[project]])
+              ),
               dry_run: dryRun || undefined,
               auto_rollback_on_fail: autoRollback,
             });
@@ -166,18 +173,18 @@ export default function ExecuteStep({
           <h3 className="mb-2 text-base font-semibold text-ink">项目范围（不勾选 = 全量）</h3>
           {deployable.length === 0 ? (
             <div className="text-sm text-ink-muted">
-              没有可部署的项目（只有 manager=tinyvisor 的 service 项目可部署）。先在第 4 步补齐清单。
+              Cupbearer 当前没有报告可部署的项目。
             </div>
           ) : (
             <div className="space-y-2">
               {deployable.map((entry) => {
                 const checked = selection.includes(entry.project);
                 return (
-                  <label
+                  <div
                     key={entry.project}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-edge px-4 py-3 hover:bg-raised"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge px-4 py-3 hover:bg-raised"
                   >
-                    <span className="flex items-center gap-3">
+                    <label className="flex items-center gap-3">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -191,15 +198,15 @@ export default function ExecuteStep({
                       />
                       <span className="font-mono text-ink">{entry.project}</span>
                       <span className="text-sm text-ink-faint">{entry.display_name}</span>
-                    </span>
-                    <span className="font-mono text-sm text-ink-faint">
-                      {entry.service_version}
-                      {entry.artifact_source ? ` · ${entry.artifact_source}` : ""}
-                      {entry.file_update_hook_count > 0
-                        ? ` · ${entry.file_update_hook_count} 个文件更新动作`
-                        : ""}
-                    </span>
-                  </label>
+                    </label>
+                    <DeployVersionPicker
+                      entry={entry}
+                      active={status?.projects.find((project) => project.project === entry.project)?.active_version}
+                      value={checked ? (targetVersions[entry.project] ?? "") : ""}
+                      disabled={!checked || busy || running}
+                      onChange={(version) => setTargetVersions((current) => ({ ...current, [entry.project]: version }))}
+                    />
+                  </div>
                 );
               })}
             </div>
@@ -236,7 +243,7 @@ export default function ExecuteStep({
       )}
 
       <section>
-        <Button variant="primary" onClick={() => void trigger()} disabled={busy || running}>
+        <Button variant="primary" onClick={() => void trigger()} disabled={busy || running || (path !== "container" && deployable.length === 0)}>
           {busy || running ? <Spinner size={16} /> : null}
           {running
             ? "运行中…"

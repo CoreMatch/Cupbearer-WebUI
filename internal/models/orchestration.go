@@ -5,13 +5,6 @@ package models
 // internal/manifest，2026-11-08 对账）。上游若再演进，只改本文件与
 // internal/cupbearer/client.go 两处。
 
-// Manager 取值（manifest.ProcessSpec.Manager）：
-//   - tinyvisor — 编排器可驱动（唯一可部署/回滚的类别）；
-//   - aapanel   — 宝塔面板管理，只读（foreign）；
-//   - manual    — 人工管理，只读（foreign）；
-//   - external 类项目（kind=external）无进程，manager 为空。
-const ManagerTinyvisor = "tinyvisor"
-
 // DeployManifests 是 GET /api/v1/deploy/manifests 的 data 段。
 type DeployManifests struct {
 	Count    int                   `json:"count"`
@@ -20,13 +13,16 @@ type DeployManifests struct {
 }
 
 type DeployManifestEntry struct {
-	Project        string `json:"project"`
-	Kind           string `json:"kind"` // service | external | plugin
-	DisplayName    string `json:"display_name"`
-	Group          string `json:"group"`
-	ServiceVersion string `json:"service_version"`
-	Manager        string `json:"manager"`
-	SourcePath     string `json:"source_path"`
+	Project           string   `json:"project"`
+	Kind              string   `json:"kind"` // service | external | plugin
+	DisplayName       string   `json:"display_name"`
+	Group             string   `json:"group"`
+	ServiceVersion    string   `json:"service_version"`
+	Manager           string   `json:"manager"`
+	SourcePath        string   `json:"source_path"`
+	CanDeploy         bool     `json:"can_deploy"`
+	CanRollback       bool     `json:"can_rollback"`
+	AvailableVersions []string `json:"available_versions,omitempty"`
 	// ArtifactSource 是清单声明的裸金属产物来源
 	//（local_path | ci_release | grail；external/plugin 类与未声明为空）。
 	// 契约 ha-cupbearer.yaml v1.5.0 起的纯增量字段。
@@ -63,10 +59,11 @@ type DeployProjectStatus struct {
 
 // RunOptions 是 POST /api/v1/deploy/run 的请求体；空体 = 全量部署。
 type RunOptions struct {
-	Projects           []string `json:"projects,omitempty"`
-	Group              string   `json:"group,omitempty"`
-	DryRun             bool     `json:"dry_run,omitempty"`
-	AutoRollbackOnFail *bool    `json:"auto_rollback_on_fail,omitempty"`
+	Projects           []string          `json:"projects,omitempty"`
+	TargetVersions     map[string]string `json:"target_versions,omitempty"`
+	Group              string            `json:"group,omitempty"`
+	DryRun             bool              `json:"dry_run,omitempty"`
+	AutoRollbackOnFail *bool             `json:"auto_rollback_on_fail,omitempty"`
 }
 
 // RollbackRequest 是 POST /api/v1/deploy/rollback 的请求体（单项目）。

@@ -22,6 +22,7 @@ func init() {
 type stubCupbearer struct {
 	server             *httptest.Server
 	lastDeployToken    string
+	lastDeployOptions  models.RunOptions
 	lastRollbackToken  string
 	lastContainerToken string
 	lastImportToken    string
@@ -45,10 +46,11 @@ func newStubCupbearer(t *testing.T) *stubCupbearer {
 	}
 
 	manifestsData := map[string]any{
-		"count": 3,
+		"count": 4,
 		"projects": []map[string]any{
-			{"project": "mca-server", "kind": "service", "display_name": "MCA Server", "group": "game", "service_version": "1.9.0", "manager": "tinyvisor", "source_path": "/x/mca/deploy-manifest.yaml", "artifact_source": "local_path"},
+			{"project": "mca-server", "kind": "service", "display_name": "MCA Server", "group": "game", "service_version": "1.9.0", "manager": "tinyvisor", "can_deploy": true, "can_rollback": true, "source_path": "/x/mca/deploy-manifest.yaml", "artifact_source": "local_path"},
 			{"project": "hrpauth", "kind": "service", "display_name": "HRPAuth", "group": "platform", "service_version": "1.2.0", "manager": "aapanel", "source_path": "/x/hrpauth/deploy-manifest.yaml", "artifact_source": "grail"},
+			{"project": "winnerproxy", "kind": "service", "manager": "aapanel", "can_deploy": true, "can_rollback": true, "available_versions": []string{"1.3.0-i18n.20261206"}},
 			{"project": "mysql", "kind": "external", "display_name": "MySQL", "group": "infra", "service_version": "8.0", "manager": "", "source_path": "/x/external/mysql.yaml", "artifact_source": ""},
 		},
 		"errors": []string{},
@@ -129,6 +131,7 @@ func newStubCupbearer(t *testing.T) *stubCupbearer {
 	})
 	mux.HandleFunc("POST /api/v1/deploy/run", func(w http.ResponseWriter, r *http.Request) {
 		stub.lastDeployToken = r.Header.Get("X-Deploy-Token")
+		_ = json.NewDecoder(r.Body).Decode(&stub.lastDeployOptions)
 		if stub.deployReject != 0 {
 			w.WriteHeader(stub.deployReject)
 			body := map[string]any{"success": false, "message": "rejected by stub"}
@@ -387,20 +390,20 @@ func TestHealthzAndSessionStatusBypassAuth(t *testing.T) {
 	}
 }
 
-// --- manager 闸门 ---
+// --- Cupbearer 项目操作能力 ---
 
-func TestDeployRejectsPanelManagedProject(t *testing.T) {
+func TestDeployRejectsUnmanagedPanelProject(t *testing.T) {
 	env := newTestEnv(t, "deploy-secret")
 	cookie := login(t, env, "deploy-secret")
 	recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/deploy", `{"projects":["hrpauth"]}`, cookie)
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", recorder.Code, recorder.Body.String())
 	}
-	if !strings.Contains(recorder.Body.String(), "非本系统管辖") {
+	if !strings.Contains(recorder.Body.String(), "未授予此项目该操作能力") {
 		t.Fatalf("rejection reason missing: %s", recorder.Body.String())
 	}
 	if env.stub.lastDeployToken != "" {
-		t.Fatal("panel-managed project must never reach the cupbearer")
+		t.Fatal("unmanaged panel project must never reach the cupbearer")
 	}
 }
 
@@ -438,6 +441,34 @@ func TestDeployForwardsTokenForManagedProject(t *testing.T) {
 	data := decodeData(t, recorder)
 	if data["id"] != "run-1" {
 		t.Fatalf("run snapshot id = %v", data["id"])
+	}
+}
+
+func TestGuardManagedProjectAndTargetForwarded(t *testing.T) {
+	env := newTestEnv(t, "deploy-secret")
+	cookie := login(t, env, "deploy-secret")
+	const version = "1.3.0-i18n.20261206"
+	for _, invalid := range []string{
+		`{"projects":["winnerproxy"],"target_versions":{"winnerproxy":"missing"}}`,
+		`{"projects":["winnerproxy"],"target_versions":{"winnerproxy":123}}`,
+	} {
+		recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/deploy", invalid, cookie)
+		if recorder.Code != http.StatusConflict && recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid request status = %d; body=%s", recorder.Code, recorder.Body.String())
+		}
+	}
+	if env.stub.lastDeployToken != "" {
+		t.Fatal("invalid requests reached Cupbearer")
+	}
+	recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/deploy",
+		`{"projects":["winnerproxy"],"target_versions":{"winnerproxy":"`+version+`"}}`, cookie)
+	if recorder.Code != http.StatusAccepted || env.stub.lastDeployToken != "deploy-secret" ||
+		env.stub.lastDeployOptions.TargetVersions["winnerproxy"] != version {
+		t.Fatalf("versioned deploy status = %d; body=%s; options=%+v", recorder.Code, recorder.Body.String(), env.stub.lastDeployOptions)
+	}
+	recorder = doJSON(t, env, http.MethodPost, "/api/orchestration/rollback", `{"project":"winnerproxy","to":"1.3.0"}`, cookie)
+	if recorder.Code != http.StatusAccepted || env.stub.lastRollbackToken != "deploy-secret" {
+		t.Fatalf("panel rollback status = %d; body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 
@@ -527,13 +558,18 @@ func TestReadOnlyPassthroughs(t *testing.T) {
 	}
 	data := decodeData(t, recorder)
 	projects, _ := data["projects"].([]any)
-	if len(projects) != 3 {
+	if len(projects) != 4 {
 		t.Fatalf("manifest passthrough projects = %d", len(projects))
 	}
 	// 契约 1.5.0：清单视图透传声明的产物来源。
 	first, _ := projects[0].(map[string]any)
 	if first["artifact_source"] != "local_path" {
 		t.Fatalf("artifact_source not passed through: %v", first)
+	}
+	guarded := projects[2].(map[string]any)
+	versions, _ := guarded["available_versions"].([]any)
+	if guarded["can_deploy"] != true || guarded["can_rollback"] != true || len(versions) != 1 {
+		t.Fatalf("guard capabilities and target versions not passed through: %v", guarded)
 	}
 
 	recorder = doJSON(t, env, http.MethodGet, "/api/orchestration/validation", "")

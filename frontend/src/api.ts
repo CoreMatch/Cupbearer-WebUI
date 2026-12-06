@@ -15,6 +15,9 @@ export type DeployManifestEntry = {
   service_version: string;
   manager: string; // tinyvisor | aapanel | manual | plugin | ""(external)
   source_path: string;
+  can_deploy: boolean;
+  can_rollback: boolean;
+  available_versions?: string[];
   // 契约 1.5.0：清单声明的裸金属产物来源（local_path | ci_release | grail；
   // external/plugin 类与未声明为空）。
   artifact_source: string;
@@ -91,14 +94,21 @@ export type DeployProjectStatus = {
   detail?: string;
 };
 
+export type ProcessManagerStatus = {
+  manager: "tinyvisor" | "aapanel";
+  reachable: boolean;
+};
+
 export type DeployStatusReport = {
   generated_at: string;
   tinyvisor_reachable: boolean;
+  process_managers?: ProcessManagerStatus[];
   projects: DeployProjectStatus[];
 };
 
 export type RunOptions = {
   projects?: string[];
+  target_versions?: Record<string, string>;
   group?: string;
   dry_run?: boolean;
   auto_rollback_on_fail?: boolean;
@@ -398,10 +408,11 @@ export const api = {
     });
     return { imported: result.imported ?? [], skipped: result.skipped ?? [] };
   },
-  orchestrationPreflight: async (scope?: { projects?: string; group?: string }) => {
+  orchestrationPreflight: async (scope?: { projects?: string; group?: string; target_versions?: Record<string, string> }) => {
     const query = new URLSearchParams();
     if (scope?.projects) query.set("projects", scope.projects);
     if (scope?.group) query.set("group", scope.group);
+    if (scope?.target_versions) query.set("target_versions", JSON.stringify(scope.target_versions));
     const suffix = query.size > 0 ? `?${query.toString()}` : "";
     return normalizePreflight(await requestEnvelope<PreflightReport>(`/api/orchestration/preflight${suffix}`))!;
   },
@@ -468,9 +479,20 @@ export const api = {
     requestEnvelope<BootstrapRun>(`/api/bootstrap/runs/${encodeURIComponent(id)}`),
 };
 
-// 只有 manager == tinyvisor 的 service 项目可由本面板部署/回滚。
-export function isDeployable(entry: { kind?: string; manager?: string }): boolean {
-  return entry.manager === "tinyvisor" && (entry.kind ?? "service") !== "external";
+export function isDeployable(entry: DeployManifestEntry): boolean {
+  return entry.can_deploy === true;
+}
+
+export function processManagers(status: DeployStatusReport): ProcessManagerStatus[] {
+  if (status.process_managers) return status.process_managers;
+  // Older Cupbearer servers only report Tinyvisor reachability.
+  return status.projects.some((project) => project.manager === "tinyvisor" && !project.foreign)
+    ? [{ manager: "tinyvisor", reachable: status.tinyvisor_reachable }]
+    : [];
+}
+
+export function processManagerLabel(manager: ProcessManagerStatus["manager"]): string {
+  return manager === "aapanel" ? "宝塔 / aaPanel" : "Tinyvisor";
 }
 
 export function managerLabel(manager: string, kind?: string): string {

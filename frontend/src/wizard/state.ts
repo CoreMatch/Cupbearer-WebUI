@@ -31,11 +31,11 @@ export const STEP_ORDER: StepId[] = [
 export const STEP_META: Record<StepId, { title: string; why: string }> = {
   path: {
     title: "选择部署路径",
-    why: "裸金属与容器是两条互斥的链路：裸金属由 Cupbearer 驱动 Tinyvisor 做版本目录+软链切换；容器由 compose 模板承载，Cupbearer 只做一键触发。配置渲染、基础设施连接形态、执行入口都随路径不同，所以必须先选定、且一次部署只走一条。",
+    why: "裸金属与容器是两条互斥的链路：裸金属由 Cupbearer 切换版本目录，再通过 Tinyvisor 或宝塔守卫重启；容器由 compose 模板承载，Cupbearer 只做一键触发。配置渲染、基础设施连接形态、执行入口都随路径不同，所以必须先选定、且一次部署只走一条。",
   },
   selfcheck: {
     title: "环境与依赖自检",
-    why: "部署需要 Cupbearer 编排已启用、清单可装载、Tinyvisor 可达、基础设施在场。这一步把问题一次查全，避免走到后面才逐个踩雷。",
+    why: "部署需要 Cupbearer 编排已启用、清单可装载、基础设施就绪。这一步把问题一次查全，避免走到后面才逐个踩雷。",
   },
   bootstrap: {
     title: "密钥与初始化",
@@ -47,7 +47,7 @@ export const STEP_META: Record<StepId, { title: string; why: string }> = {
   },
   preflight: {
     title: "预检",
-    why: "Cupbearer 在运行开局前把能查的问题一次查全（目录/软链可写、端口占用、Tinyvisor 可达、产物在场、磁盘空间、依赖可达）。阻断项会直接拒绝运行——先看到它们，比点了执行再失败省事。",
+    why: "Cupbearer 在运行开局前把能查的问题一次查全（目录/软链可写、端口占用、所需守护进程的可达性、产物在场、磁盘空间、依赖可达）。阻断项会直接拒绝运行——先看到它们，比点了执行再失败省事。",
   },
   execute: {
     title: "执行",

@@ -14,7 +14,7 @@ const PATHS: {
     id: "baremetal",
     name: "裸金属编排",
     summary:
-      "Cupbearer 本体：版本目录 + current 软链原子切换，进程归 Tinyvisor 管，健康判定 + 冒烟 + 一键回滚。",
+      "Cupbearer 本体：版本目录 + current 软链原子切换，通过 Tinyvisor 或宝塔守卫重启，健康判定 + 冒烟 + 一键回滚。",
     points: [
       "产物按声明的来源取件（local_path / ci_release / grail）",
       "初始化时渲染各服务的裸金属配置（deploy/config 模板）",

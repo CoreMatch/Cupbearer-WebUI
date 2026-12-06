@@ -98,7 +98,7 @@ func (c *Client) DeployManifestsRaw(ctx context.Context) (json.RawMessage, *Upst
 	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/manifests", nil, false)
 }
 
-// DeployManifests 解析聚合 Manifest 视图（供 manager 闸门等内部判断）。
+// DeployManifests 解析聚合 Manifest 视图（供代理读取 Cupbearer 的操作能力）。
 func (c *Client) DeployManifests(ctx context.Context) (*models.DeployManifests, *UpstreamError) {
 	raw, uerr := c.DeployManifestsRaw(ctx)
 	if uerr != nil {

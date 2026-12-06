@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import DeployVersionPicker from "./DeployVersionPicker";
 import {
   Badge,
   Banner,
@@ -24,6 +25,8 @@ import {
   ApiError,
   isDeployable,
   managerLabel,
+  processManagerLabel,
+  processManagers,
   type ApiFailure,
   type DeployManifestEntry,
   type DeployManifests,
@@ -108,7 +111,7 @@ function runStateBadge(state: string) {
 }
 
 function managerBadge(entry: { manager: string; kind?: string; foreign?: boolean }) {
-  if (entry.foreign || (entry.kind !== "external" && entry.manager !== "tinyvisor" && entry.manager !== "")) {
+  if (entry.foreign) {
     return <Badge tone="warn">非本系统管辖 · {managerLabel(entry.manager, entry.kind)}</Badge>;
   }
   if (entry.kind === "external" || entry.manager === "") {
@@ -228,6 +231,7 @@ export default function OrchestrationView() {
 
   const [deployOpen, setDeployOpen] = useState(false);
   const [deploySelection, setDeploySelection] = useState<string[]>([]);
+  const [targetVersions, setTargetVersions] = useState<Record<string, string>>({});
   const [deployDryRun, setDeployDryRun] = useState(false);
   const [deployAutoRollback, setDeployAutoRollback] = useState(true);
 
@@ -325,6 +329,9 @@ export default function OrchestrationView() {
     return entries.filter(isDeployable);
   }, [manifests]);
 
+  const managers = status ? processManagers(status) : [];
+  const unreachableManagers = managers.filter((manager) => !manager.reachable);
+
   const statusByProject = useMemo(() => {
     const map = new Map<string, DeployProjectStatus>();
     for (const project of status?.projects ?? []) {
@@ -335,10 +342,6 @@ export default function OrchestrationView() {
     return map;
   }, [status]);
 
-  // 操作可用性以 Manifest 声明的 manager 为准——与服务端闸门同源
-  //（internal/server/handlers_orchestration.go::gateManagedProjects）。
-  // 状态视图里的 manager 是编排器覆盖后的生效值（本地验证上下文可能与
-  // 声明值不同），只用于展示，不决定按钮是否可用。
   const manifestByProject = useMemo(() => {
     const map = new Map<string, DeployManifestEntry>();
     for (const entry of manifests?.projects ?? []) {
@@ -346,14 +349,6 @@ export default function OrchestrationView() {
     }
     return map;
   }, [manifests]);
-
-  const isActionable = useCallback(
-    (project: string) => {
-      const entry = manifestByProject.get(project);
-      return entry ? isDeployable(entry) : false;
-    },
-    [manifestByProject]
-  );
 
   function toggleDeployProject(name: string) {
     setDeploySelection((current) =>
@@ -364,6 +359,7 @@ export default function OrchestrationView() {
   function openDeployDialog() {
     setTriggerFailure(null);
     setDeploySelection([]);
+    setTargetVersions({});
     setDeployDryRun(false);
     setDeployAutoRollback(true);
     setDeployOpen(true);
@@ -383,6 +379,9 @@ export default function OrchestrationView() {
     try {
       const run = await api.triggerDeploy({
         projects: deploySelection.length > 0 ? deploySelection : undefined,
+        target_versions: Object.fromEntries(
+          deploySelection.filter((project) => targetVersions[project]).map((project) => [project, targetVersions[project]])
+        ),
         dry_run: deployDryRun || undefined,
         auto_rollback_on_fail: deployAutoRollback,
       });
@@ -495,18 +494,21 @@ export default function OrchestrationView() {
               tone={validation ? (validation.ok ? "ok" : "danger") : "default"}
               size="hero"
             />
-            <Stat
-              label="Tinyvisor"
-              value={status ? (status.tinyvisor_reachable ? "可达" : "不可达") : "—"}
-              tone={status ? (status.tinyvisor_reachable ? "ok" : "danger") : "default"}
-              size="hero"
-            />
+            {managers.length > 0 ? managers.map(({ manager, reachable }) => (
+              <Stat
+                key={manager}
+                label={`守护进程（${processManagerLabel(manager)}）`}
+                value={reachable ? "可达" : "不可达"}
+                tone={reachable ? "ok" : "danger"}
+                size="hero"
+              />
+            )) : <Stat label="守护进程" value={status?.process_managers ? "未使用" : "—"} size="hero" />}
           </div>
           <div className="flex gap-3">
             <Button variant="outline" onClick={() => void refreshAll()}>
               刷新
             </Button>
-            <Button variant="primary" onClick={openDeployDialog}>
+            <Button variant="primary" onClick={openDeployDialog} disabled={deployableProjects.length === 0}>
               发起部署
             </Button>
           </div>
@@ -618,11 +620,11 @@ export default function OrchestrationView() {
           <Spinner />
         ) : (
           <div className="space-y-3">
-            {!status.tinyvisor_reachable ? (
-              <Banner tone="danger">
-                Tinyvisor 不可达：进程状态与健康探测不可用，部署/回滚运行会被前置检查阻断。
+            {unreachableManagers.map(({ manager }) => (
+              <Banner key={manager} tone="danger">
+                守护进程不可达（{processManagerLabel(manager)}）。使用该通道的项目会在部署预检中报告阻断。
               </Banner>
-            ) : null}
+            ))}
             <Table>
               <thead>
                 <tr>
@@ -638,7 +640,7 @@ export default function OrchestrationView() {
               <tbody>
                 {status.projects.map((project) => {
                   const declared = manifestByProject.get(project.project);
-                  const actionable = isActionable(project.project);
+                  const actionable = declared?.can_rollback === true;
                   const isExternal = project.kind === "external";
                   const managerDrifted =
                     declared !== undefined &&
@@ -684,7 +686,7 @@ export default function OrchestrationView() {
                             {isExternal
                               ? "外部依赖 · 无部署动作"
                               : declared
-                                ? "非本系统管辖 · 不可部署/回滚"
+                                ? "回滚不可用"
                                 : "未在 Manifest 声明"}
                           </span>
                         )}
@@ -854,7 +856,7 @@ export default function OrchestrationView() {
             <Button variant="ghost" onClick={() => setDeployOpen(false)}>
               取消
             </Button>
-            <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy}>
+            <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || deployableProjects.length === 0}>
               {triggerBusy ? <Spinner size={16} /> : null}
               {deployDryRun ? "开始演练" : "开始部署"}
             </Button>
@@ -864,7 +866,7 @@ export default function OrchestrationView() {
         <div className="space-y-5">
           <div>
             <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-faint">
-              项目范围（不勾选 = 全量部署；仅 Tinyvisor 管理的项目可选）
+              项目范围（不勾选时按默认版本全量部署）
             </div>
             {manifests && manifests.projects.length > 0 ? (
               <div className="space-y-2">
@@ -872,12 +874,12 @@ export default function OrchestrationView() {
                   const deployable = isDeployable(entry);
                   const checked = deploySelection.includes(entry.project);
                   return (
-                    <label
+                    <div
                       key={entry.project}
-                      className={`flex items-center justify-between gap-3 rounded-md border border-edge px-4 py-3
-                        ${deployable ? "cursor-pointer hover:bg-raised" : "opacity-60"}`}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge px-4 py-3
+                        ${deployable ? "hover:bg-raised" : "opacity-60"}`}
                     >
-                      <span className="flex items-center gap-3">
+                      <label className="flex items-center gap-3">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -887,13 +889,19 @@ export default function OrchestrationView() {
                         />
                         <span className="font-mono text-ink">{entry.project}</span>
                         <span className="text-sm text-ink-faint">{entry.display_name}</span>
-                      </span>
+                      </label>
                       {deployable ? (
-                        <span className="font-mono text-sm text-ink-faint">{entry.service_version}</span>
+                        <DeployVersionPicker
+                          entry={entry}
+                          active={statusByProject.get(entry.project)?.active_version}
+                          value={checked ? (targetVersions[entry.project] ?? "") : ""}
+                          disabled={!checked || triggerBusy}
+                          onChange={(version) => setTargetVersions((current) => ({ ...current, [entry.project]: version }))}
+                        />
                       ) : (
-                        <Badge tone="warn">非本系统管辖 · {managerLabel(entry.manager, entry.kind)}</Badge>
+                        <Badge tone="warn">部署不可用 · {managerLabel(entry.manager, entry.kind)}</Badge>
                       )}
-                    </label>
+                    </div>
                   );
                 })}
               </div>
