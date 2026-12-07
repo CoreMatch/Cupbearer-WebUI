@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"HA-Services-MaintenanceView/internal/models"
+	"Cupbearer-WebUI/internal/models"
 )
 
 // RequestRecorder 记录每一次对 Cupbearer 的代理调用（元数据级，
@@ -220,7 +220,7 @@ func (c *Client) BootstrapRunRaw(ctx context.Context, id string) (json.RawMessag
 // withAuth 为 true 时注入部署凭据（X-Deploy-Token）；未配置则 fail-closed。
 func (c *Client) doRaw(ctx context.Context, method, path string, body any, withAuth bool) (json.RawMessage, *UpstreamError) {
 	if withAuth && !c.TokenConfigured() {
-		return nil, &UpstreamError{Transport: true, Message: "deploy token is not configured on this maintenance view"}
+		return nil, &UpstreamError{Transport: true, Message: "deploy token is not configured on this Cupbearer-WebUI"}
 	}
 
 	var reader io.Reader

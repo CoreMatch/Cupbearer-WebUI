@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"HA-Services-MaintenanceView/internal/models"
+	"Cupbearer-WebUI/internal/models"
 	"github.com/gin-gonic/gin"
 )
 

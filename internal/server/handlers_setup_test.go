@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
-	"HA-Services-MaintenanceView/internal/state"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
+	"Cupbearer-WebUI/internal/state"
 )
 
 func TestSuccessfulSetupRun(t *testing.T) {

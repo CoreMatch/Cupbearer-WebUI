@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
-	"HA-Services-MaintenanceView/internal/state"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
+	"Cupbearer-WebUI/internal/state"
 	"github.com/gin-gonic/gin"
 )
 
@@ -39,7 +39,7 @@ func (h *Handler) Healthz(c *gin.Context) {
 		"success": true,
 		"message": "ok",
 		"data": gin.H{
-			"service": "ha-services-maintenance-view",
+			"service": "cupbearer-webui",
 			"time":    time.Now().UTC().Format(time.RFC3339),
 		},
 	})

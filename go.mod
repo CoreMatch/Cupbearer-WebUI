@@ -1,4 +1,4 @@
-module HA-Services-MaintenanceView
+module Cupbearer-WebUI
 
 go 1.26.10
 

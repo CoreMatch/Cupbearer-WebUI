@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
 	"github.com/gin-gonic/gin"
 )
 
@@ -81,7 +81,7 @@ func writeUpstreamError(c *gin.Context, uerr *cupbearer.UpstreamError) {
 func translateCupbearerError(uerr *cupbearer.UpstreamError) string {
 	switch uerr.Status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Sprintf("Cupbearer 拒绝了请求：部署凭据缺失或无效（检查 MaintenanceView 配置 cupbearer.token）(HTTP %d)", uerr.Status)
+		return fmt.Sprintf("Cupbearer 拒绝了请求：部署凭据缺失或无效（检查 Cupbearer-WebUI 配置 cupbearer.token）(HTTP %d)", uerr.Status)
 	case http.StatusNotFound:
 		return fmt.Sprintf("Cupbearer 上没有该资源：运行记录不存在，或该 Cupbearer 版本尚未启用编排端点 (HTTP %d)", uerr.Status)
 	case http.StatusServiceUnavailable:

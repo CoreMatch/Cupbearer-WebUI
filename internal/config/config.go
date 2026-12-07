@@ -4,7 +4,7 @@ import (
 	"log"
 	"os"
 
-	"HA-Services-MaintenanceView/internal/models"
+	"Cupbearer-WebUI/internal/models"
 
 	"github.com/goccy/go-yaml"
 )

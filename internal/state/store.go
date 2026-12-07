@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"HA-Services-MaintenanceView/internal/models"
+	"Cupbearer-WebUI/internal/models"
 )
 
 type Store struct {

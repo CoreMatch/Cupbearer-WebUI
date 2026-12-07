@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
-	"HA-Services-MaintenanceView/internal/state"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
+	"Cupbearer-WebUI/internal/state"
 )
 
 // 代理信任 / 回环免登录 / Cookie Secure 的回归锁。

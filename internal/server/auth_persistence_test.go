@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
-	"HA-Services-MaintenanceView/internal/state"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
+	"Cupbearer-WebUI/internal/state"
 )
 
 // 会话持久化回归锁：服务端会话永不过期，落盘后重启不丢；

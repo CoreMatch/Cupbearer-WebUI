@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"HA-Services-MaintenanceView/internal/cupbearer"
-	"HA-Services-MaintenanceView/internal/models"
-	"HA-Services-MaintenanceView/internal/state"
+	"Cupbearer-WebUI/internal/cupbearer"
+	"Cupbearer-WebUI/internal/models"
+	"Cupbearer-WebUI/internal/state"
 	"github.com/gin-gonic/gin"
 )
 
@@ -107,7 +107,7 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "frontend build not found",
-			"hint":    "run npm install && npm run build in Cupbearer-WebUI/frontend (Armorial MaintenanceView)",
+			"hint":    "run npm install && npm run build in Cupbearer-WebUI/frontend (Cupbearer WebUI)",
 		})
 	})
 
