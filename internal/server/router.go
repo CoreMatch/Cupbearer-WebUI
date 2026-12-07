@@ -114,6 +114,13 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		// 服务选择：依赖闭包、锁定项与 SDK 能力事实。
 		api.POST("/selection/resolve", handler.PostSelectionResolve)
 
+		// 容器编排开荒：环境探针与确认计划（纯读，无 pull / 无 start）。
+		container := api.Group("/container")
+		{
+			container.POST("/environment", handler.PostContainerEnvironment)
+			container.POST("/plan", handler.PostContainerPlan)
+		}
+
 		// 导入：四种来源喂同一个检视器；预览期零副作用。
 		imports := api.Group("/import")
 		{

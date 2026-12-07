@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"Cupbearer-WebUI/internal/container"
 	"Cupbearer-WebUI/internal/cupbearer"
 	"Cupbearer-WebUI/internal/models"
 	"Cupbearer-WebUI/internal/state"
@@ -28,6 +29,13 @@ type Handler struct {
 	operations *state.OperationsStore
 	// operationsMu 串行化开荒操作的读改写，避免并发提交互相覆盖。
 	operationsMu sync.Mutex
+	// containerProber 是容器环境的主机探针；为空时用真实 exec 探针。
+	containerProber container.Prober
+}
+
+// SetContainerProber 注入容器环境探针（测试替身）；传 nil 恢复真实探针。
+func (h *Handler) SetContainerProber(prober container.Prober) {
+	h.containerProber = prober
 }
 
 // NewHandler 组装处理器。
