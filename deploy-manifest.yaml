@@ -2,8 +2,8 @@
 # schema 依据：HA-Cupbearer internal/manifest/（SchemaVersion=1）
 manifest_version: 1
 kind: service
-project: ha-services-maintenance-view
-display_name: Armorial MaintenanceView
+project: cupbearer-webui
+display_name: Cupbearer WebUI
 group: ops
 # 未知：仓库无版本 tag，代码与配置均无服务版本字段。
 service_version: "unknown"
@@ -64,26 +64,27 @@ facts:
     - path: config.yaml
       template_version: "1"
   # 模板 server.frontend_dist: ./frontend/dist（SPA 托管；
-  # 生产在位 /www/wwwroot/hasmv/frontend/，见 PROD-FILEREFRESH §1）。
+  # 生产在位 /www/wwwroot/cupbearer-webui/frontend/，2026-12-07 自
+  # /www/wwwroot/hasmv 迁移改名）。
   static_assets: ./frontend/dist
 
 baremetal:
   process:
     manager: aapanel
     # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板项目名沿用
-    # project=ha-services-maintenance-view，project_exe 必须指向
-    # <root>/current/hasmv（现为扁平路径 /www/wwwroot/hasmv/hasmv，首次纳管
-    # 需把面板项目改指软链）。
+    # project=cupbearer-webui，project_exe 必须指向
+    # <root>/current/cupbearer-webui（现为扁平路径
+    # /www/wwwroot/cupbearer-webui/cupbearer-webui，2026-12-07 自 hasmv 迁移）。
     panel: {}
   install:
-    # PROD-FILEREFRESH-20261107 §1：二进制在位路径 /www/wwwroot/hasmv/hasmv
-    root: /www/wwwroot/hasmv
-    binary_name: hasmv
+    # 二进制在位路径 /www/wwwroot/cupbearer-webui/cupbearer-webui
+    #（2026-12-07 改名迁移，原 /www/wwwroot/hasmv/hasmv）。
+    root: /www/wwwroot/cupbearer-webui
+    binary_name: cupbearer-webui
   artifact:
     source: local_path
-    # 相对本仓根解析（原绝对路径指向已改名的 HA-Services-MaintenanceView
-    # 目录，仓更名后一直是悬空引用）。
-    local_path: build/hasmv
+    # 相对本仓根解析。
+    local_path: build/cupbearer-webui
 
 container:
   enabled: false
