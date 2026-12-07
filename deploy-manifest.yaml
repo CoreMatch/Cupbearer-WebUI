@@ -96,6 +96,6 @@ container:
   #（鉴权沿用宿主 docker 登录态；拉后摘要对照不符即响亮失败）。
   image:
     source: registry
-    repo: limeight/ha-services-maintenance-view
-    tag: "4ea857d"
-    digest: "sha256:a28d5094d0c66a7e72d0d7443f8997deb38523c64cfb1ab41857b54a589f67a3"
+    repo: limeight/cupbearer-webui
+    tag: "9bf2188"
+    digest: "sha256:7c9db7ee2481ab7da8e15cf482b04d0f6b14cc025c06f6aa8c10da523ea770a4"
