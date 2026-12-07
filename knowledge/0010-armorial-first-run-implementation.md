@@ -2,8 +2,8 @@
 
 ## Status
 
-Partially implemented (2026-12-07; adoption-gap and static-handoff surface
-added the same day). This entry records the **current state** of
+Partially implemented (2026-12-07; adoption-gap, static-handoff and
+execution-ledger surface added the same day). This entry records the **current state** of
 the Armorial first-run work in this repository against the specification in
 [0009](0009-armorial-first-run.md). It is not a feature announcement: the
 project is explicitly a work in progress and is not covered by MC-Contract
@@ -197,12 +197,39 @@ two independently timestamped results, and the 复制网站根目录 / 访问 Ar
 首页 / 重新验证首页 actions; `frontend/src/wizard/FirstRunSteps.tsx::ReceiptStep`
 wires 补齐部署 to the draft endpoint.
 
-### 8. Frontend
+### 8. Execution ledger (per-resource checkpoints)
+
+`internal/server/handlers_firstrun_ledger.go` adds the 执行记录 surface from
+0009 §Import and execution screens. The ledger lives on the operation record
+(`Operation.RunSteps`, `Operation.RollbackPoints` in
+`internal/models/firstrun.go`), so a different browser opening the same run
+sees the same checkpoints; the panel registers state, times and results — it
+never executes steps itself.
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/operations/{id}/ledger` | Returns the per-resource checkpoints (resource / action / status / time / result) plus rollback points. |
+| `POST /api/operations/{id}/ledger/steps` | Idempotent upsert keyed by step name (replay updates, never duplicates); a `failed` step flips the operation to `failed`; an existing step keeps its first-seen `started_at`. |
+| `POST /api/operations/{id}/ledger/retry` | Only `failed` steps are retryable (409 otherwise). Retry reuses the same operation ID, flips the step to `running` with `staged_credential=true` (plaintext never enters the ledger) and leaves completed steps and rollback points untouched — the 0009 acceptance example ("database restored, SDK build failed") is covered by `internal/server/firstrun_ledger_test.go::TestLedgerResumeExample`. |
+| `POST /api/operations/{id}/ledger/rollback` | Records a pre-replacement rollback point (kind database/directory/service, target, Cupbearer-side backup identity reference, recovery state available/restored/discarded). |
+| `GET /api/operations/{id}/rollback-points` | 查看回滚点: affected targets with recovery states. |
+
+Statuses are `waiting_operator / running / completed / failed / recovered`
+(`OperationStepStatus`). Frontend: `frontend/src/firstrun/LedgerView.tsx`
+renders the checkpoint rows, the per-failed-step 重试失败步骤 button and the
+rollback-point list; `frontend/src/wizard/FirstRunSteps.tsx::ReceiptStep`
+loads the ledger from the server and rewires retry through
+`api.retryLedgerStep`.
+
+### 9. Frontend
 
 `frontend/src/api.ts` carries the typed client for the new surface
 (`postSettingsPreview`, `postSettingsApply`, `postSelectionResolve`,
 `postImportInspect`, `postImportUpload`, `createOperation`, `getOperation`,
-`getOperationReceipt`, `completeOperation`) plus the fifteen shared types.
+`getOperationReceipt`, `completeOperation`, `verifyOperationHomepage`,
+`createCompleteDraft`, `getOperationLedger`, `postLedgerStep`,
+`retryLedgerStep`, `postRollbackPoint`, `getRollbackPoints`) plus the shared
+types.
 
 `frontend/src/wizard/state.ts` extends the step machine with `supervisor`,
 `services`, `network`, `review` and `receipt`, keeping the existing step IDs
@@ -228,18 +255,24 @@ action succeeded.
 ## Public contract
 
 The new surface is registered in MC-Contract as
-`docs/api/openapi/cupbearer-webui.yaml`, with the fifteen stable error codes
+`docs/api/openapi/cupbearer-webui.yaml`, with the stable error codes
 in `docs/api/error-codes.md` (`invalid_operation_request`,
 `operation_not_found`, `receipt_not_found`, `invalid_receipt`,
 `operation_store_failed`, `invalid_settings_request`, `stale_preview`,
 `settings_blocked`, `settings_failed`, `invalid_import_request`,
 `import_source_rejected`, `import_root_not_configured`,
-`import_upload_too_large`, `import_upload_empty`, `import_upload_failed`).
+`import_upload_too_large`, `import_upload_empty`, `import_upload_failed`,
+plus the adoption-gap codes `complete_draft_conflict`,
+`invalid_verification_request`, `homepage_fetch_failed` and the ledger code
+`invalid_ledger_request`).
 
 **This registration is published.** Both repositories were pushed to
 `CoreMatch` on the `main` branch: this repository at `8569ca7`
 ("feat: implement armorial first-run setup spec") and MC-Contract at `895f3ae`
-("docs(api): register cupbearer-webui first-run endpoints").
+("docs(api): register cupbearer-webui first-run endpoints"). The
+adoption-gap surface (§7) was registered and pushed afterwards (MC-Contract
+`55c1614`, this repository `798e23e`); the execution-ledger surface (§8)
+rides on the next pair of `main` commits in both repositories.
 
 ## Verification
 
@@ -274,7 +307,7 @@ this repository does not have. They are **not** silently approximated.
 | Restore journal, per-item checkpoints, pre-replacement backup | 0009 assigns the restore journal to the Cupbearer side; this panel implements the read-only inventory of what a restore would consume. |
 | The upstream parent CB (release catalog / artifacts) | The upstream identity and channel fields are not in any contract this panel can read yet; no field was invented for them. |
 | **Rotation with external consumers** (0009 §Adoption gaps) | Rotation itself is assigned to the Core side (see above), so the 等待外部更新 / 验证连接 / 记录人工确认 acknowledgment surface is not built; the panel still only lists affected consumers. |
-| **Import and execution screens** (0009 §Import and execution screens) | 选择导入来源, 核对服务, 部署设置 and 确认变更 are covered by the four-source flow, the inspector, the shared settings form and the preview panel. **执行记录** — per-resource checkpoints, 重试失败步骤, 查看回滚点, and the "database restored but SDK build failed" resume example — is not implemented; the operation ledger records the operation, not per-resource checkpoints. |
+| **Import and execution screens** (0009 §Import and execution screens) | 选择导入来源, 核对服务, 部署设置 and 确认变更 are covered by the four-source flow, the inspector, the shared settings form and the preview panel; **执行记录** now exists on the panel side (§8): server-side per-resource checkpoints, 重试失败步骤 and 查看回滚点, including the "database restored but SDK build failed" resume example. What remains external: the actual step execution and restore journal belong to Cupbearer (see the restore-journal row). |
 | **Container setup screens** (0009 §Container setup screens) | Not implemented. The container entry still uses the existing advanced Compose operation; there is no 容器环境 / 服务与镜像 / 网络与存储 / 确认容器编排 / 运行与交付 flow, and the selective wizard's backend support for the reviewed service set and mounts does not exist. |
 | **Post-setup settings** (0009 §Post-setup settings) | The secondary entry 开荒后设置 exists in the receipt step, but the page itself (待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复) does not. The UI says so rather than pretending it exists. |
 
