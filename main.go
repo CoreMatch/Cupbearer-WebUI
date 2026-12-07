@@ -23,7 +23,7 @@ func main() {
 	client.SetRecorder(requestLog)
 
 	store := state.NewStore(cfg.State.ProjectsPath)
-	sessions := server.NewSessionStore()
+	sessions := server.NewSessionStore(cfg.State.SessionsPath)
 	router := server.NewRouter(cfg, client, store, sessions, requestLog)
 
 	log.Printf("Armorial MaintenanceView listening on %s", cfg.Server.Listen)

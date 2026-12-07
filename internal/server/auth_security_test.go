@@ -38,7 +38,7 @@ func newSecurityEnv(t *testing.T, trustedProxies []string, cookieSecure bool) *t
 	client.SetRecorder(requestLog)
 
 	store := state.NewStore(t.TempDir() + "/projects.json")
-	sessions := NewSessionStore()
+	sessions := NewSessionStore("")
 	router := NewRouter(cfg, client, store, sessions, requestLog)
 
 	return &testEnv{router: router, stub: stub, cfg: cfg}

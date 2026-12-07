@@ -4,8 +4,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
+	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -14,24 +18,85 @@ import (
 
 const (
 	sessionCookieName = "mvs_session"
-	sessionTTL        = 12 * time.Hour
+	// cookieMaxAge 是浏览器侧 Cookie 的保留时长。服务端会话永不过期，
+	// 会话生命周期完全由服务端会话表决定；400 天是主流浏览器（Chrome/
+	// Firefox）强制的 Max-Age 上限，取上限让浏览器尽量长期保留 Cookie，
+	// Cookie 被浏览器清掉后重新登录即可，服务端不会主动失效任何会话。
+	cookieMaxAge = 400 * 24 * time.Hour
 )
 
-// SessionStore 是进程内会话表（会话 ID -> 过期时间），滑动过期。
+// SessionStore 是会话表（会话 ID 集合），服务端无过期。
+// path 非空时会话落盘（JSON 数组，tmp+rename 原子写），服务重启后
+// 已登录会话仍然有效；path 为空则纯内存（测试用）。
 type SessionStore struct {
 	mu       sync.Mutex
-	sessions map[string]time.Time
-	ttl      time.Duration
+	path     string
+	sessions map[string]struct{}
 }
 
-func NewSessionStore() *SessionStore {
-	return &SessionStore{
-		sessions: map[string]time.Time{},
-		ttl:      sessionTTL,
+func NewSessionStore(path string) *SessionStore {
+	s := &SessionStore{
+		path:     path,
+		sessions: map[string]struct{}{},
 	}
+	if path == "" {
+		return s
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("session store: cannot read %s: %v (starting with empty sessions)", path, err)
+		}
+		return s
+	}
+	var ids []string
+	if err := json.Unmarshal(data, &ids); err != nil {
+		// 损坏文件显式告警并降级为空表：所有人重新登录，而不是拒绝启动。
+		log.Printf("session store: %s is corrupt: %v (starting with empty sessions, operators must log in again)", path, err)
+		return s
+	}
+	for _, id := range ids {
+		s.sessions[id] = struct{}{}
+	}
+	return s
 }
 
-// Create 生成新会话并返回会话 ID。
+// persistLocked 把会话表原子写盘（调用方必须持有 s.mu）。
+// CreateTemp 默认 0600，目录 0700：会话 ID 即凭据，不落宽松权限。
+func (s *SessionStore) persistLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	ids := make([]string, 0, len(s.sessions))
+	for id := range s.sessions {
+		ids = append(ids, id)
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".sessions-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // rename 成功后是 no-op，失败时清理残片
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, s.path)
+}
+
+// Create 生成新会话并落盘，返回会话 ID。落盘失败则回滚内存并报错
+// （宁可登录失败，也不签发一个重启即丢的"持久"会话）。
 func (s *SessionStore) Create() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -41,28 +106,31 @@ func (s *SessionStore) Create() (string, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sessions[id] = time.Now().Add(s.ttl)
+	s.sessions[id] = struct{}{}
+	if err := s.persistLocked(); err != nil {
+		delete(s.sessions, id)
+		return "", err
+	}
 	return id, nil
 }
 
-// Valid 校验会话并滑动续期。
+// Valid 校验会话（只查成员，无过期）。
 func (s *SessionStore) Valid(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	expires, ok := s.sessions[id]
-	if !ok || time.Now().After(expires) {
-		delete(s.sessions, id)
-		return false
-	}
-	s.sessions[id] = time.Now().Add(s.ttl)
-	return true
+	_, ok := s.sessions[id]
+	return ok
 }
 
-// Revoke 注销会话。
+// Revoke 注销会话并落盘。落盘失败仅告警：内存删除保留（本次运行内
+// 立即失效），最坏情况是重启后该会话复活，操作员可再次登出。
 func (s *SessionStore) Revoke(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions, id)
+	if err := s.persistLocked(); err != nil {
+		log.Printf("session store: failed to persist revocation to %s: %v", s.path, err)
+	}
 }
 
 // authEnabled 报告面板会话鉴权是否启用。
@@ -179,7 +247,7 @@ func (h *Handler) SessionLogin(c *gin.Context) {
 	// Secure 位由 server.cookie_secure 控制：本机 HTTP 默认关闭，经 HTTPS
 	// 对外暴露时置 true。httpOnly 恒为 true（脚本不可读）。
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(sessionCookieName, id, int(sessionTTL.Seconds()), "/", "", h.cfg.Server.CookieSecure, true)
+	c.SetCookie(sessionCookieName, id, int(cookieMaxAge.Seconds()), "/", "", h.cfg.Server.CookieSecure, true)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "session established",

@@ -43,6 +43,9 @@ type CupbearerConfig struct {
 
 type StateConfig struct {
 	ProjectsPath string `yaml:"projects_path" json:"projects_path"`
+	// SessionsPath 是登录会话的落盘路径。会话服务端永不过期，落盘保证
+	// 服务重启后已登录的浏览器无需重新登录。留空 = 纯内存（重启丢会话）。
+	SessionsPath string `yaml:"sessions_path" json:"sessions_path"`
 }
 
 func DefaultConfig() *Config {
@@ -64,6 +67,7 @@ func DefaultConfig() *Config {
 		},
 		State: StateConfig{
 			ProjectsPath: "./data/projects.json",
+			SessionsPath: "./data/sessions.json",
 		},
 	}
 }

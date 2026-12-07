@@ -85,7 +85,7 @@ func TestSetupDistinguishesImportedManifestsFromScannedProjects(t *testing.T) {
 
 		cfg := models.DefaultConfig()
 		cfg.State.ProjectsPath = t.TempDir() + "/projects.json"
-		env := &testEnv{router: NewRouter(cfg, cupbearer.NewClient(upstream.URL), state.NewStore(cfg.State.ProjectsPath), NewSessionStore(), NewRequestLog())}
+		env := &testEnv{router: NewRouter(cfg, cupbearer.NewClient(upstream.URL), state.NewStore(cfg.State.ProjectsPath), NewSessionStore(""), NewRequestLog())}
 		res := doJSON(t, env, http.MethodGet, "/api/setup", "")
 		if res.Code != http.StatusOK || decodeData(t, res)["complete"] != imported {
 			t.Fatalf("imported=%v: status=%d body=%s", imported, res.Code, res.Body.String())
