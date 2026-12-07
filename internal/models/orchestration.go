@@ -20,6 +20,7 @@ type DeployManifestEntry struct {
 	ServiceVersion    string   `json:"service_version"`
 	Manager           string   `json:"manager"`
 	SourcePath        string   `json:"source_path"`
+	Imported          bool     `json:"imported"`
 	CanDeploy         bool     `json:"can_deploy"`
 	CanRollback       bool     `json:"can_rollback"`
 	AvailableVersions []string `json:"available_versions,omitempty"`

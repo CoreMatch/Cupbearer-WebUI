@@ -217,7 +217,8 @@ func newTestEnv(t *testing.T, cupbearerToken string) *testEnv {
 	client.SetToken(cfg.Cupbearer.Token)
 	client.SetRecorder(requestLog)
 
-	store := state.NewStore(t.TempDir() + "/projects.json")
+	cfg.State.ProjectsPath = t.TempDir() + "/projects.json"
+	store := state.NewStore(cfg.State.ProjectsPath)
 	sessions := NewSessionStore()
 	router := NewRouter(cfg, client, store, sessions, requestLog)
 

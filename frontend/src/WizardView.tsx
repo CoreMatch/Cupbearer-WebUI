@@ -29,7 +29,7 @@ import {
 // 服务端负责，见 knowledge/0008 与 Cupbearer knowledge/0016）。
 // 高级用户直连入口保留在"编排操作"页签，向导不替代它。
 
-export default function WizardView() {
+export default function WizardView({ onComplete }: { onComplete: () => void }) {
   const [state, setState] = useState<WizardState>(() => loadWizardState());
   const [resumed] = useState(() => {
     const loaded = loadWizardState();
@@ -223,8 +223,8 @@ export default function WizardView() {
             </Button>
           ) : null}
           {state.step === "health" ? (
-            <Button variant="primary" onClick={restart}>
-              完成，重新开始向导
+            <Button variant="primary" onClick={onComplete} disabled={!executeOk}>
+              进入服务列表
             </Button>
           ) : (
             <Button variant="primary" onClick={next} disabled={!gatePassed && !state.skipped.includes(state.step)}>
@@ -250,9 +250,7 @@ export default function WizardView() {
         </div>
       ) : null}
 
-      <p className="text-sm text-ink-faint">
-        需要逐项目精细操作（单独回滚、运行历史、请求日志）？切到"编排操作"页签——那是保留的高级直连入口。
-      </p>
+
     </div>
   );
 }

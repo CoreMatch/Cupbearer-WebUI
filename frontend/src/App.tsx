@@ -3,12 +3,14 @@ import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
 import { api, ApiError, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
 import WizardView from "./WizardView";
+import DiscoverySection from "./wizard/DiscoverySection";
+import { clearWizardState, loadWizardState } from "./wizard/state";
 
 // 会话门：配置了 cupbearer.token 的实例必须先登录（登录校验复用的就是
 // 部署凭据本身，面板不另设账号体系）；未配置时保持免登录，界面给出
 // 醒目提示，变更端点由后端 fail-closed。
 
-type Tab = "orchestration" | "bootstrap";
+type SetupView = "choose" | "deploy" | "import" | "services";
 
 function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [token, setToken] = useState("");
@@ -74,8 +76,10 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
 export default function App() {
   const [session, setSession] = useState<SessionStatus | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  // 默认落在首次使用向导；熟练用户一步切到"编排操作"直连入口。
-  const [tab, setTab] = useState<Tab>("bootstrap");
+  const [setup, setSetup] = useState<{ complete: boolean } | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [view, setView] = useState<SetupView>("choose");
+  const [importedCount, setImportedCount] = useState(0);
   const rootRef = useRef<HTMLElement | null>(null);
 
   // 键盘激活语义：焦点在面板内按钮/勾选框上时，Enter/Space 显式接管激活
@@ -114,6 +118,40 @@ export default function App() {
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
+
+  const loadSetup = useCallback(async (signal?: AbortSignal) => {
+    setSetupError(null);
+    try {
+      const result = await api.setupStatus(signal);
+      if (!signal?.aborted) setSetup(result);
+    } catch (err) {
+      if (!signal?.aborted) setSetupError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (session && (!session.auth_required || session.authenticated)) {
+      void loadSetup(controller.signal);
+    }
+    return () => controller.abort();
+  }, [session, loadSetup]);
+
+  async function finishSetup() {
+    setSetupError(null);
+    try {
+      const result = await api.setupStatus();
+      if (!result.complete) {
+        setSetupError("Cupbearer 尚未记录成功的部署或导入。");
+        return;
+      }
+      clearWizardState();
+      setSetup(result);
+      setView("services");
+    } catch (err) {
+      setSetupError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   async function logout() {
     try {
@@ -160,7 +198,7 @@ export default function App() {
             <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">
               Armorial MaintenanceView
             </p>
-            <h1 className="mt-1 text-3xl font-bold text-ink">部署编排操作台</h1>
+            <h1 className="mt-1 text-3xl font-bold text-ink">Cupbearer 工作台</h1>
           </div>
           <div className="flex items-center gap-3">
             {session.auth_required ? (
@@ -183,26 +221,50 @@ export default function App() {
           </Banner>
         ) : null}
 
-        <nav className="flex gap-2 border-b border-edge pb-0">
-          {(
-            [
-              ["bootstrap", "首次使用向导"],
-              ["orchestration", "编排操作（高级）"],
-            ] as [Tab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`rounded-t-md border border-b-0 px-6 py-3 text-base font-semibold transition-colors
-                ${tab === key ? "border-edge bg-panel text-ink" : "border-transparent text-ink-faint hover:text-ink"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
+        {setupError ? (
+          <Banner tone="danger">
+            <div>无法确认开荒状态。{setupError}</div>
+            <Button size="sm" variant="outline" onClick={() => void (setup ? finishSetup() : loadSetup())}>
+              重试
+            </Button>
+          </Banner>
+        ) : null}
 
-        {tab === "orchestration" ? <OrchestrationView /> : <WizardView />}
+        {setup?.complete || view === "services" ? (
+          <>
+            {!setup?.complete ? (
+              <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>返回首次设置</Button>
+            ) : null}
+            <OrchestrationView />
+          </>
+        ) : !setup ? (
+          setupError ? <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button> : <Spinner />
+        ) : view === "choose" ? (
+          <section className="space-y-4 rounded-lg border border-edge bg-panel p-6">
+            <h2 className="text-xl font-bold text-ink">首次设置</h2>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="primary" onClick={() => setView("deploy")}>
+                {loadWizardState().path ? "继续部署向导" : "部署新环境"}
+              </Button>
+              <Button variant="outline" onClick={() => setView("import")}>导入已有服务</Button>
+              <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button>
+            </div>
+          </section>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={() => setView("choose")}>返回首次设置</Button>
+            {view === "deploy" ? (
+              <WizardView onComplete={() => void finishSetup()} />
+            ) : (
+              <>
+                <DiscoverySection onImported={async (count) => setImportedCount((total) => total + count)} />
+                {importedCount > 0 ? (
+                  <Button variant="primary" onClick={() => void finishSetup()}>进入服务列表</Button>
+                ) : null}
+              </>
+            )}
+          </>
+        )}
       </div>
     </main>
   );

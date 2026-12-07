@@ -46,6 +46,7 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		// 保持历史行为）。
 		api.Use(handler.authMiddleware())
 
+		api.GET("/setup", handler.GetSetupStatus)
 		api.GET("/config", handler.GetConfig)
 		api.GET("/projects", handler.GetProjects)
 		api.PUT("/projects/:name/deployment", handler.SaveProjectDeployment)

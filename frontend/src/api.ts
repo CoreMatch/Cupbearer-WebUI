@@ -379,6 +379,7 @@ export type ReleaseChannelView = {
 };
 
 export const api = {
+  setupStatus: (signal?: AbortSignal) => requestEnvelope<{ complete: boolean }>("/api/setup", { signal }),
   session: () => requestEnvelope<SessionStatus>("/api/session"),
   login: (token: string) =>
     requestEnvelope<{ auth_required: boolean }>("/api/session/login", {

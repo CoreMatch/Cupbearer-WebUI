@@ -99,8 +99,8 @@ export default function ExecuteStep({
             window.clearInterval(pollRef.current);
             pollRef.current = null;
             const results = Object.values(r.results ?? {});
-            const failed = results.some((res) => res.outcome === "failed");
-            onResult(r.state === "done" && !failed);
+            const succeeded = results.some(({ outcome }) => ["deployed", "up-to-date", "triggered"].includes(outcome));
+            onResult(r.state === "done" && !r.options.dry_run && succeeded && !results.some(({ outcome }) => outcome === "failed"));
           }
         } catch (err) {
           if (pollRef.current) window.clearInterval(pollRef.current);
@@ -116,6 +116,7 @@ export default function ExecuteStep({
     setBusy(true);
     setError(null);
     setRun(null);
+    onResult(false);
     try {
       const started =
         path === "container"

@@ -37,7 +37,7 @@ function confidenceTone(confidence: string): BadgeTone {
   return "neutral";
 }
 
-export default function DiscoverySection({ onImported }: { onImported: () => Promise<void> }) {
+export default function DiscoverySection({ onImported }: { onImported: (count: number) => Promise<void> }) {
   const [preview, setPreview] = useState<DiscoveryPreview | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState<string[]>([]);
@@ -106,7 +106,7 @@ export default function DiscoverySection({ onImported }: { onImported: () => Pro
       const result = await api.orchestrationDiscoveryImport({ root, items });
       setNotice(`已导入 ${result.imported.length} 个项目，清单保存在 Cupbearer 状态目录；未改动服务目录或进程。`);
       setSelected([]);
-      await Promise.all([load(), onImported()]);
+      await Promise.all([load(), onImported(result.imported.length)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -122,7 +122,7 @@ export default function DiscoverySection({ onImported }: { onImported: () => Pro
       const result = await api.orchestrationDiscoveryImport({ root, items: [], import_manifests: true });
       const skipped = result.skipped.length ? `；跳过 ${result.skipped.length} 个不安全或无效清单：${result.skipped.map((item) => `${item.project || item.directory}（${item.reason}）`).join("；")}` : "";
       setNotice(`已从 deploy-manifest.yaml 批量导入 ${result.imported.length} 个只读项目${skipped}。原服务目录与进程均未改动。`);
-      await Promise.all([load(), onImported()]);
+      await Promise.all([load(), onImported(result.imported.length)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

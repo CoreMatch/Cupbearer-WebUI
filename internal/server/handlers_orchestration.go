@@ -181,6 +181,7 @@ func (h *Handler) TriggerDiscoveryImport(c *gin.Context) {
 		writeUpstreamError(c, uerr)
 		return
 	}
+	h.recordSetupImport(raw)
 	c.Data(http.StatusCreated, "application/json; charset=utf-8", mustEnvelope("discovered projects imported", raw))
 }
 
