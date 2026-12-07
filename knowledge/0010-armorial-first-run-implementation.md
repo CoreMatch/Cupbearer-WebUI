@@ -2,8 +2,9 @@
 
 ## Status
 
-Partially implemented (2026-12-07; adoption-gap, static-handoff and
-execution-ledger surface added the same day). This entry records the **current state** of
+Partially implemented (2026-12-07; adoption-gap, static-handoff,
+execution-ledger, container-review and post-setup surfaces added the same
+day). This entry records the **current state** of
 the Armorial first-run work in this repository against the specification in
 [0009](0009-armorial-first-run.md). It is not a feature announcement: the
 project is explicitly a work in progress and is not covered by MC-Contract
@@ -221,15 +222,69 @@ rollback-point list; `frontend/src/wizard/FirstRunSteps.tsx::ReceiptStep`
 loads the ledger from the server and rewires retry through
 `api.retryLedgerStep`.
 
-### 9. Frontend
+### 9. Container review screens (read-only five-screen surface)
+
+`internal/container/plan.go` + `internal/server/handlers_container.go`
+implement the panel side of 0009 §Container setup screens as pure reads
+(`POST /api/container/environment`, `POST /api/container/plan`):
+
+- 容器环境: injectable `container.Prober` runs `docker info` / `docker
+  compose version` / project-label container and volume collision probes;
+  a missing runtime returns 200 with failed prerequisites so the draft
+  stays intact and 重新检测 re-runs the probes.
+- 服务与镜像: rows carry the selection reason, architecture and blocked
+  state. Image references resolve to nothing today because no parent
+  release metadata exists anywhere in this workspace (verified by search),
+  so every non-static row is honestly blocked with a pointer back to the
+  version / parent selection instead of inventing an image. The base
+  static WebUI row keeps its artifacts and hosting destination even
+  without an SDK handler.
+- 网络与存储: container listen ports are kept separate from host bind and
+  published ports; peers get internal `http://<service>:<port>` addresses;
+  mounts reuse existing named volumes (marked 复用既有) — a retry must not
+  discard them.
+- 确认容器编排: `revision` binds probes + selection + preview revision;
+  no pull and no start happen on this path. `apply_enabled` is false by
+  design until Cupbearer-side compose-override execution lands
+  (`apply_note` says so).
+- 运行与交付: defers to the §8 execution ledger endpoints.
+
+Tests: `internal/container/plan_test.go` (collision probes, blocked image
+rows, port separation, revision tracking, runtime-missing draft integrity).
+Frontend: `frontend/src/firstrun/ContainerPlanView.tsx` (the five screens,
+display-only) and `frontend/src/firstrun/ContainerSetupFlow.tsx` (project
+name input + probing), rendered by `frontend/src/WizardView.tsx` on the
+container execute path.
+
+### 10. Post-setup overview (开荒后设置)
+
+`internal/server/handlers_postsetup.go` implements
+`POST /api/postsetup/overview`: an instance-scoped, read-only aggregation
+(待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复) over the
+operations store and the settings preview engine. Operations are matched
+to the instance through their persisted draft settings; foreign instances
+are excluded. Pending items carry precise remedy pointers
+(`complete_draft` / `verify_homepage` / `ledger_retry` / `edit_settings`),
+credentials expose field names only (never plaintext), and runs report
+failed steps and rollback points with an `interrupted` flag. The overview
+performs no mutation — `internal/server/postsetup_test.go` asserts the
+store is unchanged across calls. Frontend:
+`frontend/src/firstrun/PostSetupPanel.tsx`, wired into the receipt step's
+entry in `WizardView.tsx` (complete-draft and homepage re-verification run
+in place; ledger retry and settings edit navigate back to the owning
+step). Editing still reuses the first-run editor; rotation issuance stays
+Core-side (see the rotation row below).
+
+### 11. Frontend
 
 `frontend/src/api.ts` carries the typed client for the new surface
 (`postSettingsPreview`, `postSettingsApply`, `postSelectionResolve`,
 `postImportInspect`, `postImportUpload`, `createOperation`, `getOperation`,
 `getOperationReceipt`, `completeOperation`, `verifyOperationHomepage`,
 `createCompleteDraft`, `getOperationLedger`, `postLedgerStep`,
-`retryLedgerStep`, `postRollbackPoint`, `getRollbackPoints`) plus the shared
-types.
+`retryLedgerStep`, `postRollbackPoint`, `getRollbackPoints`,
+`postContainerEnvironment`, `postContainerPlan`, `postSetupOverview`) plus
+the shared types.
 
 `frontend/src/wizard/state.ts` extends the step machine with `supervisor`,
 `services`, `network`, `review` and `receipt`, keeping the existing step IDs
@@ -263,8 +318,9 @@ in `docs/api/error-codes.md` (`invalid_operation_request`,
 `import_source_rejected`, `import_root_not_configured`,
 `import_upload_too_large`, `import_upload_empty`, `import_upload_failed`,
 plus the adoption-gap codes `complete_draft_conflict`,
-`invalid_verification_request`, `homepage_fetch_failed` and the ledger code
-`invalid_ledger_request`).
+`invalid_verification_request`, `homepage_fetch_failed`, the ledger code
+`invalid_ledger_request` and the container code
+`invalid_container_request`).
 
 **This registration is published.** Both repositories were pushed to
 `CoreMatch` on the `main` branch: this repository at `8569ca7`
@@ -272,7 +328,9 @@ plus the adoption-gap codes `complete_draft_conflict`,
 ("docs(api): register cupbearer-webui first-run endpoints"). The
 adoption-gap surface (§7) was registered and pushed afterwards (MC-Contract
 `55c1614`, this repository `798e23e`); the execution-ledger surface (§8)
-rides on the next pair of `main` commits in both repositories.
+followed (MC-Contract `ed5d0b8`, this repository `ccc4a8b`); the container
+review and post-setup surfaces (§9–§10) were registered and pushed next
+(MC-Contract `234bedb`, this repository `bf75b3d` / `6f8caaa` / `4d90902`).
 
 ## Verification
 
@@ -308,8 +366,8 @@ this repository does not have. They are **not** silently approximated.
 | The upstream parent CB (release catalog / artifacts) | The upstream identity and channel fields are not in any contract this panel can read yet; no field was invented for them. |
 | **Rotation with external consumers** (0009 §Adoption gaps) | Rotation itself is assigned to the Core side (see above), so the 等待外部更新 / 验证连接 / 记录人工确认 acknowledgment surface is not built; the panel still only lists affected consumers. |
 | **Import and execution screens** (0009 §Import and execution screens) | 选择导入来源, 核对服务, 部署设置 and 确认变更 are covered by the four-source flow, the inspector, the shared settings form and the preview panel; **执行记录** now exists on the panel side (§8): server-side per-resource checkpoints, 重试失败步骤 and 查看回滚点, including the "database restored but SDK build failed" resume example. What remains external: the actual step execution and restore journal belong to Cupbearer (see the restore-journal row). |
-| **Container setup screens** (0009 §Container setup screens) | Not implemented. The container entry still uses the existing advanced Compose operation; there is no 容器环境 / 服务与镜像 / 网络与存储 / 确认容器编排 / 运行与交付 flow, and the selective wizard's backend support for the reviewed service set and mounts does not exist. |
-| **Post-setup settings** (0009 §Post-setup settings) | The secondary entry 开荒后设置 exists in the receipt step, but the page itself (待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复) does not. The UI says so rather than pretending it exists. |
+| **Container setup screens** (0009 §Container setup screens) | The panel-side five screens now exist as pure reads (§9): environment probes, service/image rows, port and mount separation, revision-bound confirmation, ledger-backed delivery. What remains external: image references need parent release metadata (rows stay blocked until then), and 应用编排 stays disabled until the Cupbearer side can execute compose overrides for the reviewed set. |
+| **Post-setup settings** (0009 §Post-setup settings) | The page (待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复) now exists read-only (§10) with remedy routing into the existing draft-completion, homepage-verification, ledger-retry and settings-edit paths. What remains external: credential rotation issuance (Core side) and any execution the pending items ultimately hand to Cupbearer. |
 
 ## Configuration added
 

@@ -303,7 +303,36 @@ import { api, postSettingsPreview, type PreviewPlan, type Receipt } from "./api"
   （可回滚 / 已用它回滚 / 已丢弃）与登记时间。
 - 账本为空时如实提示"这次运行还没有登记任何检查点"，不臆造进度。
 
-## 12. 验证记录
+## 12. 容器编排五屏（ContainerPlanView / ContainerSetupFlow，knowledge/0009 §Container setup screens，2026-12-07 增补）
+
+- `ContainerPlanView` 是纯展示件：环境探针结果与计划由 `ContainerSetupFlow` 经
+  `api.postContainerEnvironment` / `api.postContainerPlan` 取得后传入；取数路径全部为只读，
+  界面上没有任何 pull / start / 写盘动作（规格：打开预览不做任何拉取或启动）。
+- ① 容器环境：Docker / Compose 连通徽标；运行时缺失时展示「失败的前置条件」并明示
+  草稿保持不变，「重新检测」重跑探针。项目名不合规（非 `^[a-z0-9][a-z0-9_-]*$`）或同名
+  占用（既有容器 / 卷）都有独立徽标，占用时给出「换一个名字，或走导入流程」。
+- ② 服务与镜像：每行给出入选原因、架构、镜像引用（或阻断原因并指回版本 / 父级选择）；
+  当前父级发布元数据不存在，未解析到镜像的行如实显示「阻断」，不臆造镜像名。
+  基础静态 WebUI 行在 SDK Handler 缺席时仍展示产物与托管去处。
+- ③ 网络与存储：容器监听端口与主机绑定 / 发布端口分列呈现；同伴访问走内部服务地址；
+  持久挂载标出既有（复用既有）与新建，命名卷归属本次 Compose 项目。
+- ④ 确认容器编排：修订徽标 + 阻断清单 + 外部依赖清单；`apply_enabled` 为假时按钮固定禁用
+  并标注「应用编排（待上游就绪）」，附 `apply_note` 说明。
+- ⑤ 运行与交付：明确逐项检查点走 §11 的执行账本（含失败 pull 重试复用已验证镜像、保留既有卷）。
+
+## 13. 开荒后设置总览（PostSetupPanel，knowledge/0009 §Post-setup settings，2026-12-07 增补）
+
+- 数据来自服务端只读聚合 `api.postSetupOverview`（实例范围：按草稿的根清单 / 导入根匹配运行，
+  其他实例的运行不出现）；打开页面不产生任何写操作（服务端有不变性断言）。
+- 五个分区各自成面板：待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复。
+  待处理事项为空时隐藏列表，仅显示"没有待处理事项"的说明，不臆造待办。
+- 每条待处理事项带补救入口：补齐部署与重新验证首页就地调用
+  `api.createCompleteDraft` / `api.verifyOperationHomepage` 后刷新总览；续跑失败步骤跳回
+  收据步（§11 账本），编辑设置跳回审阅步——导航不伪造执行。
+- 凭据区只出现字段名与种类（数据库账号 / 客户端凭据 / 密字段）及受影响服务，
+  永不显示明文；轮换的发行与外部消费方确认仍属上游（见 §9 表格与本批 knowledge/0010）。
+
+## 14. 验证记录
 
 | 检查 | 结果 |
 |---|---|
@@ -311,3 +340,5 @@ import { api, postSettingsPreview, type PreviewPlan, type Receipt } from "./api"
 | `cd frontend && npm run build`（`tsc && vite build`） | 通过 |
 | 渲染冒烟（`react-dom/server`，14 组断言） | 全部通过；其中包含"密字段明文不得出现在渲染结果里"的反向断言 |
 | `git status --short` | 仅新增 `frontend/src/firstrun/` 下的文件（未改动任何既有文件） |
+| `cd frontend && npx tsc --noEmit` + `npx vite build`（§12–§13 组件接线后，2026-12-07） | 通过 |
+| `go build ./... && go vet ./... && go test -count=1 ./...`（容器 / 开荒后设置端点落地后） | 通过；`gofmt -l` 仅剩既有 `internal/server/auth_persistence_test.go` |
