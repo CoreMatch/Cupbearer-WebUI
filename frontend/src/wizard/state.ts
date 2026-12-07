@@ -2,7 +2,7 @@
 //
 // 设计边界（作者要求）：
 //   - 部署路径显式单选：一次部署只走一条路径（裸金属 / 容器）；
-//   - 步骤 + 人填的输入全部持久化（localStorage），刷新/重开断点续跑；
+//   - 步骤 + 非敏感输入持久化（localStorage），刷新/重开断点续跑；
 //     后端运行记录（bootstrap runs / deploy runs）的续跑由服务端负责，
 //     前端只恢复"人这一侧"的状态；
 //   - 每步可回退、可跳过（跳过留痕），并附"为什么需要这一步"。
@@ -101,7 +101,7 @@ export type WizardState = {
   updatedAt: string;
 };
 
-const STORAGE_KEY = "mv-wizard-state-v1";
+const STORAGE_KEY = "webui-wizard-state-v1";
 
 export function defaultWizardState(): WizardState {
   return {
@@ -136,13 +136,20 @@ export function loadWizardState(): WizardState {
     }
     const parsed = JSON.parse(raw) as Partial<WizardState>;
     const base = defaultWizardState();
+    // Earlier versions saved the whole bootstrap form. Scrub those drafts even
+    // when the operator opens the workbench without resuming the wizard.
+    const savedInputs = parsed.bootstrapInputs;
+    if (savedInputs && (savedInputs.adminPassword || savedInputs.existingPassword || savedInputs.redisPassword)) {
+      const scrubbed = { ...parsed, bootstrapInputs: publicBootstrapInputs(savedInputs) };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(scrubbed));
+    }
     return {
       ...base,
       ...parsed,
       releaseChannel: RELEASE_CHANNELS.includes(parsed.releaseChannel as ReleaseChannel)
         ? (parsed.releaseChannel as ReleaseChannel)
         : null,
-      bootstrapInputs: { ...base.bootstrapInputs, ...(parsed.bootstrapInputs ?? {}) },
+      bootstrapInputs: { ...base.bootstrapInputs, ...publicBootstrapInputs(savedInputs ?? base.bootstrapInputs) },
       skipped: Array.isArray(parsed.skipped) ? parsed.skipped : [],
       step: STEP_ORDER.includes(parsed.step as StepId) ? (parsed.step as StepId) : "path",
     };
@@ -151,11 +158,16 @@ export function loadWizardState(): WizardState {
   }
 }
 
+function publicBootstrapInputs(inputs: WizardState["bootstrapInputs"]) {
+  const { adminPassword, existingPassword, redisPassword, ...preferences } = inputs;
+  return preferences;
+}
+
 export function saveWizardState(state: WizardState): void {
   try {
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ ...state, updatedAt: new Date().toISOString() })
+      JSON.stringify({ ...state, bootstrapInputs: publicBootstrapInputs(state.bootstrapInputs), updatedAt: new Date().toISOString() })
     );
   } catch {
     // 存储不可用（隐私模式等）：向导仍可用，只是不续跑。不静默吞掉

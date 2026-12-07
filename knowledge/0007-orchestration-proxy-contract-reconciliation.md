@@ -21,7 +21,7 @@ Record the reconciled contract as implemented at HEAD.
 
 ### Upstream endpoints proxied (Cupbearer actual, not assumed)
 
-| MV endpoint | Cupbearer endpoint | Auth |
+| WebUI endpoint | Cupbearer endpoint | Auth |
 |---|---|---|
 | `GET /api/orchestration/manifest` | `GET /api/v1/deploy/manifests` | none (read-only) |
 | `GET /api/orchestration/validation` | `GET /api/v1/deploy/validate` | none (read-only) |

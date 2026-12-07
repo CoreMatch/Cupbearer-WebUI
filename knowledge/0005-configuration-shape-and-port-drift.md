@@ -39,10 +39,11 @@ Record the verified shape and the drift:
   matched by `config.example.yaml`), and container deployments now use the
   same `:2771`:
   - the Docker image `EXPOSE 2771` (`Dockerfile`);
-  - the platform compose maps `${MAINTENANCEVIEW_PORT:-2771}` and renders a
+  - the platform compose maps `${CUPBEARER_WEBUI_PORT:-…2771}` (legacy
+    `MAINTENANCEVIEW_PORT` still honored as fallback) and renders a
     config with `listen: ":2771"` (HA-Cupbearer
-    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/docker-compose.yml (field: MAINTENANCEVIEW_PORT)`,
-    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`).
+    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/docker-compose.yml (field: CUPBEARER_WEBUI_PORT)`,
+    `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/cupbearer-webui.yaml.tmpl (field: listen)`).
   The former container default `:18081` was a documentation-era typo (all
   other services sit in the 27xx band) and is retired; remaining `18081`
   mentions are deliberate historical annotations only.
@@ -77,6 +78,6 @@ Record the verified shape and the drift:
   (carry the retired `:18081`; historical only).
 - `README.md` quick-start (`:2771`); `Dockerfile` (`EXPOSE 2771`);
   HA-Cupbearer
-  `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/ha-services-maintenance-view.yaml.tmpl (field: listen)`
+  `/home/lnb/Desktop/HA/maintanance/Cupbearer/deploy/config/cupbearer-webui.yaml.tmpl (field: listen)`
   (`listen: ":2771"`).
 - `config.example.yaml` — matches code defaults (`:2771`).
