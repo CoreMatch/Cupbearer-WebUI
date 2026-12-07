@@ -121,6 +121,9 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			container.POST("/plan", handler.PostContainerPlan)
 		}
 
+		// 开荒后设置：实例范围的只读总览。
+		api.POST("/postsetup/overview", handler.PostSetupOverview)
+
 		// 导入：四种来源喂同一个检视器；预览期零副作用。
 		imports := api.Group("/import")
 		{
