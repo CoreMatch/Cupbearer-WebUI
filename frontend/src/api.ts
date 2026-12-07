@@ -328,7 +328,7 @@ export type BootstrapStatus = {
     config_files: Record<string, string>;
     baremetal_outputs: Record<string, string>;
   };
-  maintenance_view: { mode: string; address?: string; pid?: number; healthy?: boolean; detail?: string };
+  webui: { mode: string; address?: string; pid?: number; healthy?: boolean; detail?: string };
 };
 
 export type PlanItem = { step: string; action: string; target: string; detail: string };

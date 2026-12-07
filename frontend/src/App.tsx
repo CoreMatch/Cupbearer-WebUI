@@ -41,7 +41,7 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-6">
       <div className="w-full max-w-md rounded-lg border border-edge bg-panel px-8 py-10">
-        <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">Armorial MaintenanceView</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">Cupbearer WebUI</p>
         <h1 className="mb-2 mt-2 text-2xl font-bold text-ink">操作员登录</h1>
         <p className="mb-6 text-base leading-relaxed text-ink-muted">
           本面板复用既有运维身份：输入 Cupbearer 部署凭据即可登录。凭据只用于这一次校验，
@@ -196,7 +196,7 @@ export default function App() {
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">
-              Armorial MaintenanceView
+              Cupbearer WebUI
             </p>
             <h1 className="mt-1 text-3xl font-bold text-ink">Cupbearer 工作台</h1>
           </div>

@@ -1,5 +1,5 @@
 {
-  "name": "ha-services-maintenance-view-frontend",
+  "name": "cupbearer-webui-frontend",
   "private": true,
   "version": "0.2.0",
   "type": "module",

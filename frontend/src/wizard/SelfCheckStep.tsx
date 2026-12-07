@@ -81,7 +81,7 @@ export default function SelfCheckStep({
                 "在 Cupbearer 凭据文件（orchestration.credentials_path）写入 deploy_token；新版本首启会自动生成，重启 Cupbearer 即可。",
             }
       );
-      const mv = status.maintenance_view;
+      const mv = status.webui;
       found.push({
         name: "运维面板监督",
         status: mv.mode === "managed" || mv.mode === "reused" ? "ok" : "warn",
@@ -91,7 +91,7 @@ export default function SelfCheckStep({
             : `${mv.mode}${mv.detail ? `：${mv.detail}` : ""}`,
         nextAction:
           mv.mode === "unavailable"
-            ? "把 MV 二进制放到 Cupbearer 配置指定或相邻位置；独立部署时可忽略本项。"
+            ? "把 Cupbearer-WebUI 二进制放到 Cupbearer 配置指定或相邻位置；独立部署时可忽略本项。"
             : undefined,
       });
     } catch (err) {
