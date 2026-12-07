@@ -102,6 +102,7 @@ export type WizardState = {
 };
 
 const STORAGE_KEY = "webui-wizard-state-v1";
+const LEGACY_STORAGE_KEY = "mv-wizard-state-v1";
 
 export function defaultWizardState(): WizardState {
   return {
@@ -130,7 +131,9 @@ export function defaultWizardState(): WizardState {
 
 export function loadWizardState(): WizardState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const current = window.localStorage.getItem(STORAGE_KEY);
+    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    const raw = current ?? legacy;
     if (!raw) {
       return defaultWizardState();
     }
@@ -138,9 +141,10 @@ export function loadWizardState(): WizardState {
     const base = defaultWizardState();
     // Scrub legacy password values on the first read of an older draft.
     const savedInputs = parsed.bootstrapInputs;
-    if (savedInputs && (savedInputs.adminPassword || savedInputs.existingPassword || savedInputs.redisPassword)) {
-      const scrubbed = { ...parsed, bootstrapInputs: publicBootstrapInputs(savedInputs) };
+    if (legacy !== null || (savedInputs && (savedInputs.adminPassword || savedInputs.existingPassword || savedInputs.redisPassword))) {
+      const scrubbed = { ...parsed, bootstrapInputs: publicBootstrapInputs(savedInputs ?? base.bootstrapInputs) };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(scrubbed));
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     }
     return {
       ...base,
@@ -177,6 +181,7 @@ export function saveWizardState(state: WizardState): void {
 export function clearWizardState(): void {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // 同上：忽略。
   }
