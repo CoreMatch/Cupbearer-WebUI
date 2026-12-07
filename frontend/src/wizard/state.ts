@@ -136,8 +136,7 @@ export function loadWizardState(): WizardState {
     }
     const parsed = JSON.parse(raw) as Partial<WizardState>;
     const base = defaultWizardState();
-    // Earlier versions saved the whole bootstrap form. Scrub those drafts even
-    // when the operator opens the workbench without resuming the wizard.
+    // Scrub legacy password values on the first read of an older draft.
     const savedInputs = parsed.bootstrapInputs;
     if (savedInputs && (savedInputs.adminPassword || savedInputs.existingPassword || savedInputs.redisPassword)) {
       const scrubbed = { ...parsed, bootstrapInputs: publicBootstrapInputs(savedInputs) };
