@@ -1007,12 +1007,17 @@ export type ReceiptStepProps = {
   onOpenPostSetup?: () => void;
   /** 回执到达 / 缺席的上报（用于「下一步」的门槛）。 */
   onReceipt?: (receipt: Receipt | null) => void;
+  /** 补齐部署草稿派生成功后的上报（草稿操作 ID 交回向导/工作台）。 */
+  onCompleteDraft?: (draftOperationId: string) => void;
 };
 
-export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt }: ReceiptStepProps) {
+export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onCompleteDraft }: ReceiptStepProps) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftInfo, setDraftInfo] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   const onReceiptRef = useRef(onReceipt);
   useEffect(() => {
@@ -1067,7 +1072,18 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt }: Receipt
       {busy && !receipt ? <Spinner size={20} /> : null}
 
       {receipt ? (
-        <ReceiptView receipt={receipt} />
+        <ReceiptView
+          receipt={receipt}
+          onVerification={(result) => {
+            setReceipt({
+              ...receipt,
+              homepage_verified: result.homepage_verified,
+              homepage_checked_at: result.homepage_checked_at,
+              homepage_verified_at: result.homepage_verified_at,
+              homepage_verify_note: result.homepage_verify_note,
+            });
+          }}
+        />
       ) : (
         <Banner tone="warn">
           <div className="font-semibold">该操作尚未产生分支特定回执</div>
@@ -1076,6 +1092,37 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt }: Receipt
           </div>
         </Banner>
       )}
+
+      {receipt && (receipt.missing_components ?? []).length > 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="primary"
+            disabled={draftBusy}
+            onClick={() => {
+              setDraftBusy(true);
+              setDraftError(null);
+              api
+                .createCompleteDraft(receipt.operation_id, (receipt.missing_components ?? []).map((gap) => gap.project))
+                .then((draft) => {
+                  setDraftInfo(
+                    `草稿已创建：${draft.operation.id}；预选 ${draft.projects.length} 项（新增 ${draft.added.join("、") || "无"}）` +
+                      (draft.still_missing.length ? `；仍缺：${draft.still_missing.join("、")}（待上游产物就绪）` : ""),
+                  );
+                  onCompleteDraft?.(draft.operation.id);
+                })
+                .catch((err: unknown) => setDraftError(failureMessage(err)))
+                .finally(() => setDraftBusy(false));
+            }}
+          >
+            {draftBusy ? "派生中…" : "补齐部署"}
+          </Button>
+          <span className="text-sm text-ink-faint">
+            独立草稿预选缺失组件与其必需依赖；关闭回执不影响已登记的服务。
+          </span>
+        </div>
+      ) : null}
+      {draftInfo ? <p className="text-sm text-ink-muted">{draftInfo}</p> : null}
+      {draftError ? <p className="text-sm text-warn">补齐部署草稿创建失败：{draftError}</p> : null}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" onClick={() => onOpenPostSetup?.()}>

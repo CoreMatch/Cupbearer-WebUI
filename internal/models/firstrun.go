@@ -174,8 +174,21 @@ type PreviewPlan struct {
 	Reloads []string `json:"reloads"`
 	// Blockers 是阻断应用的问题（空切片表示可应用）。
 	Blockers []string `json:"blockers"`
+	// AdoptionGaps 是采纳分支下"登记观察到的安装、组件待补齐"的缺口
+	// （规格 §Adoption gaps and external handoffs：缺少 SDK Handler 或
+	// 缺少的必需依赖不再阻断 apply，而是记为缺口）。
+	AdoptionGaps []MissingComponent `json:"adoption_gaps,omitempty"`
 	// Selections 是本次生效的服务集合快照。
 	Selections []ServiceSelection `json:"selections,omitempty"`
+}
+
+// MissingComponent 是一个"已接管但组件缺失"的缺口条目，对应回执上的
+// 已接管 · 缺少 <组件>，以及 补齐部署 草稿的预选依据（规格 §Adoption gaps）。
+type MissingComponent struct {
+	// Project 是缺失组件的项目 ID。
+	Project string `json:"project"`
+	// Reason 说明缺口来源（哪个服务声明了该依赖/能力）。
+	Reason string `json:"reason"`
 }
 
 // ApplyResult 是应用预览后的结果。
@@ -189,6 +202,9 @@ type ApplyResult struct {
 	InventoryOnly bool `json:"inventory_only"`
 	// PendingActions 是需要操作员手动完成的动作（如外部管理器的手工 reload）。
 	PendingActions []string `json:"pending_actions,omitempty"`
+	// AdoptionGaps 是本次应用登记的接管缺口（仅采纳分支），回执据此呈现
+	// 已接管 · 缺少 <组件>。
+	AdoptionGaps []MissingComponent `json:"adoption_gaps,omitempty"`
 }
 
 // ImportSourceKind 是导入来源的四种显式输入。
@@ -304,8 +320,23 @@ type Receipt struct {
 	Homepage string `json:"homepage,omitempty"`
 	// FilesReadyForHandoff 表示外部托管下"文件就绪待交接"。
 	FilesReadyForHandoff bool `json:"files_ready_for_handoff,omitempty"`
+	// PublishedRoot 是静态文件的发布根（外部托管交接用）。
+	PublishedRoot string `json:"published_root,omitempty"`
+	// PublishedRevision 是已发布的前端修订号（构建修订或资源标识）。
+	PublishedRevision string `json:"published_revision,omitempty"`
+	// FilesPublishedAt 是"静态文件已发布"结果的独立时间戳。
+	FilesPublishedAt time.Time `json:"files_published_at,omitempty"`
+	// HomepageCheckedAt 是"首页待验证"最近一次检查时间（失败也记录）。
+	HomepageCheckedAt time.Time `json:"homepage_checked_at,omitempty"`
+	// HomepageVerifiedAt 是"首页已验证"的时间戳；待验证时为零值。
+	HomepageVerifiedAt time.Time `json:"homepage_verified_at,omitempty"`
+	// HomepageVerifyNote 是最近一次验证的结论或失败原因。
+	HomepageVerifyNote string `json:"homepage_verify_note,omitempty"`
 	// HomepageVerified 表示主页已验证。
 	HomepageVerified bool `json:"homepage_verified,omitempty"`
+	// MissingComponents 登记"已接管但组件缺失"的缺口（规格 §Adoption gaps：
+	// 缺少 SDK Handler 时确认接管仍注册观察到的安装）。
+	MissingComponents []MissingComponent `json:"missing_components,omitempty"`
 	// Degraded 记录降级项（如某个服务缺席或健康降级）。
 	Degraded []string `json:"degraded,omitempty"`
 	// CompletedAt 是完成时间。
@@ -328,9 +359,22 @@ type Operation struct {
 	Inventory *ImportInventory `json:"inventory,omitempty"`
 	// Receipt 是完成回执。
 	Receipt *Receipt `json:"receipt,omitempty"`
+	// Settings 是最近一次预览/应用携带的清单上下文（补齐部署草稿复用）。
+	Settings *SettingsContext `json:"settings,omitempty"`
+	// AdoptionGaps 是最近一次应用登记的接管缺口（complete 时并入回执）。
+	AdoptionGaps []MissingComponent `json:"adoption_gaps,omitempty"`
 	// Blockers 记录阻断项。
 	Blockers []string `json:"blockers,omitempty"`
 	// CreatedAt / UpdatedAt 是时间戳。
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SettingsContext 是一次操作最近携带的清单上下文（非敏感字段），
+// 供 补齐部署 草稿在服务端复用同一目录发现范围（规格 §Adoption gaps）。
+type SettingsContext struct {
+	Mode             string   `json:"mode"`
+	RootManifestPath string   `json:"root_manifest_path,omitempty"`
+	SourceRoot       string   `json:"source_root,omitempty"`
+	SelectedProjects []string `json:"selected_projects,omitempty"`
 }

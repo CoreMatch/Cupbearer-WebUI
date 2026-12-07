@@ -151,6 +151,9 @@ func newFixture(t *testing.T) *fixture {
 		writeFile(t, filepath.Join(serviceDir, "deploy-manifest.yaml"), manifest)
 		writeFile(t, filepath.Join(serviceDir, "config.yaml"), serviceConfigs[name])
 	}
+	// webui 的外部托管静态发布根默认已发布（规格 §Adoption gaps：
+	// 空发布根要在预览阶段阻断，测试里单独构造该场景）。
+	writeFile(t, filepath.Join(dir, "webui", "dist", "index.html"), "<html>armorial</html>")
 
 	instance := `manifest_version: 1
 kind: instance
@@ -179,6 +182,9 @@ services:
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}

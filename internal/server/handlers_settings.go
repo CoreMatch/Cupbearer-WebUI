@@ -3,7 +3,10 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
+	"Cupbearer-WebUI/internal/models"
 	"Cupbearer-WebUI/internal/settings"
 	"github.com/gin-gonic/gin"
 )
@@ -67,6 +70,29 @@ func (h *Handler) PostSettingsApply(c *gin.Context) {
 	if err != nil {
 		writeSettingsError(c, err)
 		return
+	}
+
+	// 把缺口与清单上下文登记到操作记录：complete 时并入回执，
+	// 补齐部署草稿据此派生（规格 §Adoption gaps）。
+	if strings.TrimSpace(input.OperationID) != "" {
+		h.operationsMu.Lock()
+		store := h.operationsStore()
+		if op, getErr := store.Get(input.OperationID); getErr == nil && op != nil {
+			op.AdoptionGaps = result.AdoptionGaps
+			op.Settings = settingsContextFromRequest(input)
+			op.UpdatedAt = time.Now().UTC()
+			if putErr := store.Put(*op); putErr != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{
+					"success": false,
+					"message": "开荒操作已应用但缺口登记失败",
+					"code":    codeOperationStoreFailed,
+					"error":   putErr.Error(),
+					"data":    result,
+				})
+				return
+			}
+		}
+		h.operationsMu.Unlock()
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -156,5 +182,20 @@ func writeSettingsError(c *gin.Context, err error) {
 			"code":    codeSettingsFailed,
 			"error":   err.Error(),
 		})
+	}
+}
+
+// settingsContextFromRequest 抽取请求里的非敏感清单上下文，落到操作记录，
+// 供 补齐部署 草稿在服务端复用同一发现范围。
+func settingsContextFromRequest(req settings.Request) *models.SettingsContext {
+	mode := req.Mode
+	if normalized, err := req.NormalizedMode(); err == nil {
+		mode = normalized
+	}
+	return &models.SettingsContext{
+		Mode:             mode,
+		RootManifestPath: strings.TrimSpace(req.RootManifestPath),
+		SourceRoot:       strings.TrimSpace(req.SourceRoot),
+		SelectedProjects: append([]string{}, req.SelectedProjects...),
 	}
 }

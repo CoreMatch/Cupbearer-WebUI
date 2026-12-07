@@ -21,6 +21,7 @@ import (
 func resolveSelection(t *testing.T, fixture *fixture, selected []string) *settings.SelectionResult {
 	t.Helper()
 	result, err := settings.ResolveSelection(settings.Request{
+		Mode:             settings.ModeBareMetal,
 		RootManifestPath: fixture.manifest,
 		SourceRoot:       fixture.dir,
 		SelectedProjects: selected,

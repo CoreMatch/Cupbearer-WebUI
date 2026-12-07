@@ -386,6 +386,7 @@ func TestSelectionResolveAlwaysReturnsArrays(t *testing.T) {
 	env := newFirstRunEnv(t, []string{root})
 
 	status, payload := postJSON(t, env, "/api/selection/resolve", map[string]any{
+		"mode":               "baremetal",
 		"root_manifest_path": filepath.Join(root, "instance-manifest.yaml"),
 	})
 	if status != http.StatusOK {

@@ -49,7 +49,10 @@ func (h *Handler) operationsStore() *state.OperationsStore {
 	if h.operations != nil {
 		return h.operations
 	}
-	path := strings.TrimSpace(h.cfg.State.OperationsPath)
+	path := defaultOperationsPath
+	if h.cfg != nil && strings.TrimSpace(h.cfg.State.OperationsPath) != "" {
+		path = strings.TrimSpace(h.cfg.State.OperationsPath)
+	}
 	if path == "" {
 		path = defaultOperationsPath
 	}
@@ -268,6 +271,26 @@ func (h *Handler) CompleteOperation(c *gin.Context) {
 	receipt.Kind = op.Kind
 	receipt.Mode = op.Mode
 	receipt.Homepage = homepage
+
+	// 服务端登记的接管缺口并入回执（已接管 · 缺少 <组件>）：
+	// 客户端不能伪造或抹掉缺口，只能补充。
+	if len(op.AdoptionGaps) > 0 {
+		seen := map[string]bool{}
+		for _, existing := range receipt.MissingComponents {
+			seen[existing.Project] = true
+		}
+		for _, gap := range op.AdoptionGaps {
+			if seen[gap.Project] {
+				continue
+			}
+			seen[gap.Project] = true
+			receipt.MissingComponents = append(receipt.MissingComponents, gap)
+		}
+	}
+	// "静态文件已发布"的时间戳在首次确认文件就绪时落定，之后重试验证不改写它。
+	if receipt.FilesReadyForHandoff && receipt.FilesPublishedAt.IsZero() {
+		receipt.FilesPublishedAt = time.Now().UTC()
+	}
 	if receipt.CompletedAt.IsZero() {
 		receipt.CompletedAt = time.Now().UTC()
 	}

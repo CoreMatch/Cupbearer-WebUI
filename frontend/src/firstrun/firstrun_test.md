@@ -280,10 +280,18 @@ import { api, postSettingsPreview, type PreviewPlan, type Receipt } from "./api"
 | §Ports, domains and serving the WebUI：Caddy / 宝塔的托管配置界面（路由生成、站点激活、reload） | 属于站点激活流程，需要服务端生成 Caddyfile 与校验；本批只负责**展示**监听器与托管归属。 |
 | §Bare-metal supervisor：主管器选择与面板插件导入界面 | 属于向导的另外两个步骤，由主线程在向导里接线。 |
 | §Entry and navigation：步骤流转、断点续跑、返回导航 | 由向导（`frontend/src/wizard/**`）负责；本批组件不持有导航状态。回执里只保留"开荒后设置"这个次要入口的文案。 |
-| 外部托管下的**文档根**出现在回执里 | `Receipt` 类型（`api.ts`）没有文档根字段；规格 §Import 提到"外部托管的前端回执要带上实际文档根"，需要后端补字段后再由 `ReceiptView` 展示，本批不自造字段。 |
+| ~~外部托管下的**文档根**出现在回执里~~（已实现） | 后端已补 `published_root` / `published_revision`（knowledge/0010 §7），`ReceiptView` 展示发布根并提供「复制网站根目录」。 |
 | 自动化单元测试 | `frontend/package.json` 禁止修改且不得新增依赖，没有测试框架；改为本行为契约文档 + 渲染冒烟验证。 |
 
-## 10. 验证记录
+## 10. 回执：接管缺口与静态交接（knowledge/0009 §Adoption gaps，2026-12-07 增补）
+
+- `ReceiptView` 在 `receipt.missing_components` 非空时渲染「已接管 · 缺少 SDK Handler」徽标与逐项原因；纯展示，不发请求（除下述「重新验证首页」动作）。
+- 「重新验证首页」调用 `api.verifyOperationHomepage(operation_id)`，成功后以本地结果覆盖回执快照的验证态（`homepage_verified` / 时间戳 / 结论），并回调 `onVerification` 交回向导。
+- 「静态文件已发布」与「首页待验证 / 首页已验证」是**各自独立时间戳**的两行结果；面板欢迎页 200 仍显示待验证（判据在服务端）。
+- 「复制网站根目录」仅在 `published_root` 存在时出现；「访问 Armorial 首页」仅在 `homepage` 存在时出现。
+- `ReceiptStep` 在缺口存在时提供「补齐部署」按钮，调用 `api.createCompleteDraft`，把新草稿操作 ID 通过 `onCompleteDraft` 交回，并如实展示 `still_missing`（待上游产物就绪）。
+
+## 11. 验证记录
 
 | 检查 | 结果 |
 |---|---|

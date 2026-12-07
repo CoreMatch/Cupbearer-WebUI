@@ -73,6 +73,8 @@ type SelectionResult struct {
 	Selections []models.ServiceSelection `json:"selections"`
 	// Blockers 是阻断项（空表示可以继续）。
 	Blockers []string `json:"blockers"`
+	// Gaps 是采纳分支登记的接管缺口（非 adopt 时为空）。
+	Gaps []models.MissingComponent `json:"gaps,omitempty"`
 }
 
 // selectionOutcome 是内部的选择结果（额外带上服务条目）。
@@ -80,6 +82,7 @@ type selectionOutcome struct {
 	selections []models.ServiceSelection
 	entries    []*serviceEntry
 	blockers   []string
+	gaps       []models.MissingComponent
 }
 
 // buildCatalog 发现输入里可见的服务。
@@ -308,19 +311,36 @@ func ResolveSelection(req Request) (*SelectionResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	outcome := resolveSelection(cat, req.SelectedProjects)
+	mode, err := req.NormalizedMode()
+	if err != nil {
+		return nil, err
+	}
+	outcome := resolveSelection(cat, req.SelectedProjects, mode)
 	return &SelectionResult{
 		Selections: outcome.selections,
 		Blockers:   outcome.blockers,
+		Gaps:       outcome.gaps,
 	}, nil
 }
 
-// resolveSelection 解析依赖闭包与锁定规则。
-func resolveSelection(cat *catalog, requested []string) *selectionOutcome {
+// resolveSelection 解析依赖闭包与锁定规则。mode 为 adopt 时，缺失的必需
+// 依赖与缺失的 SDK Handler 不再阻断，而是登记为接管缺口
+// （规格 §Adoption gaps and external handoffs）。
+func resolveSelection(cat *catalog, requested []string, mode string) *selectionOutcome {
 	out := &selectionOutcome{}
 	blockers := []string{}
 	for _, blocker := range cat.blockers {
 		blockers = append(blockers, blocker)
+	}
+	gaps := []models.MissingComponent{}
+	adopt := mode == ModeAdopt
+	gapProjects := map[string]bool{}
+	addGap := func(project, reason string) {
+		if gapProjects[project] {
+			return
+		}
+		gapProjects[project] = true
+		gaps = append(gaps, models.MissingComponent{Project: project, Reason: reason})
 	}
 
 	selected := map[string]*serviceEntry{}
@@ -380,6 +400,10 @@ func resolveSelection(cat *catalog, requested []string) *selectionOutcome {
 			}
 			depEntry, ok := cat.entries[depProject]
 			if !ok {
+				if adopt {
+					addGap(depProject, fmt.Sprintf("服务 %s 的必需依赖 %s 在观察到的安装中缺失（缺少 deploy-manifest.yaml）", project, depProject))
+					continue
+				}
 				blockers = append(blockers, fmt.Sprintf("服务 %s 的必需依赖 %s 无法解析（缺少 deploy-manifest.yaml）", project, depProject))
 				continue
 			}
@@ -406,18 +430,28 @@ func resolveSelection(cat *catalog, requested []string) *selectionOutcome {
 		}
 	}
 	if len(sdkProviders) > 0 {
-		handler, ok := cat.entries[SDKHandlerProjectID]
-		if !ok {
-			handler = &serviceEntry{
-				Project:       SDKHandlerProjectID,
-				SDKCapability: models.SDKCapabilityDeclared,
-				SDKIdentity:   SDKPackageIdentity,
+		_, inCatalog := cat.entries[SDKHandlerProjectID]
+		if !inCatalog && selected[SDKHandlerProjectID] == nil {
+			if adopt {
+				// 采纳一个 SDK 提供方但 Handler 缺席：确认接管登记观察到的
+				// 安装，Handler 记为缺口而非合成一个无法落盘的条目注入集合
+				// （规格 §Adoption gaps：已接管 · 缺少 SDK Handler）。
+				addGap(SDKHandlerProjectID, fmt.Sprintf(
+					"服务 %s 声明 WebUI SDK 能力，但观察到的安装中缺少 SDK Handler（前端贡献不可用，可走补齐部署）",
+					strings.Join(sdkProviders, "、")))
+			} else {
+				selected[SDKHandlerProjectID] = &serviceEntry{
+					Project:       SDKHandlerProjectID,
+					SDKCapability: models.SDKCapabilityDeclared,
+					SDKIdentity:   SDKPackageIdentity,
+				}
 			}
 		}
-		selected[SDKHandlerProjectID] = handler
-		required[SDKHandlerProjectID] = true
-		lockReasons[SDKHandlerProjectID] = fmt.Sprintf(
-			"因服务 %s 声明 WebUI SDK 能力，自动纳入并锁定 SDK Handler", strings.Join(sdkProviders, "、"))
+		if selected[SDKHandlerProjectID] != nil {
+			required[SDKHandlerProjectID] = true
+			lockReasons[SDKHandlerProjectID] = fmt.Sprintf(
+				"因服务 %s 声明 WebUI SDK 能力，自动纳入并锁定 SDK Handler", strings.Join(sdkProviders, "、"))
+		}
 	}
 
 	// ⑤ 集合快照。
@@ -461,6 +495,7 @@ func resolveSelection(cat *catalog, requested []string) *selectionOutcome {
 	}
 
 	out.blockers = blockers
+	out.gaps = gaps
 	return out
 }
 
@@ -549,4 +584,126 @@ func projectSet(entries map[string]*serviceEntry) map[string]string {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// CompleteDraft 计算 补齐部署 草稿（规格 §Adoption gaps：独立草稿，预选
+// 缺失组件与其必需依赖）。返回新项目集合、依赖闭包补充与仍缺失的清单条目。
+func CompleteDraft(req Request, missingProjects []string) (*CompleteDraftResult, error) {
+	mode, err := req.NormalizedMode()
+	if err != nil {
+		return nil, err
+	}
+	cat, err := buildCatalog(req)
+	if err != nil {
+		return nil, err
+	}
+	base := map[string]bool{}
+	add := func(project string) {
+		project = strings.TrimSpace(project)
+		if project != "" {
+			base[project] = true
+		}
+	}
+	for _, project := range req.SelectedProjects {
+		add(project)
+	}
+	missing := []string{}
+	stillMissing := []string{}
+	for _, project := range missingProjects {
+		project = strings.TrimSpace(project)
+		if project == "" || base[project] {
+			continue
+		}
+		missing = append(missing, project)
+		if cat.entries[project] == nil {
+			stillMissing = append(stillMissing, project)
+		}
+		add(project)
+	}
+
+	// 必需依赖的传递闭包（补齐草稿按 baremetal 语义必须满足闭包）。
+	queue := make([]string, 0, len(base))
+	for project := range base {
+		queue = append(queue, project)
+	}
+	sort.Strings(queue)
+	for len(queue) > 0 {
+		project := queue[0]
+		queue = queue[1:]
+		entry := cat.entries[project]
+		if entry == nil || entry.Manifest == nil {
+			continue
+		}
+		for _, dep := range entry.Manifest.DependsOn {
+			depProject := strings.TrimSpace(dep.Project)
+			if depProject == "" || strings.EqualFold(strings.TrimSpace(dep.Kind), "optional") {
+				continue
+			}
+			if base[depProject] {
+				continue
+			}
+			base[depProject] = true
+			if cat.entries[depProject] == nil {
+				stillMissing = append(stillMissing, depProject)
+			}
+			queue = append(queue, depProject)
+		}
+	}
+
+	projects := make([]string, 0, len(base))
+	for project := range base {
+		projects = append(projects, project)
+	}
+	sort.Strings(projects)
+	added := []string{}
+	for _, project := range projects {
+		if !containsString(req.SelectedProjects, project) {
+			added = append(added, project)
+		}
+	}
+	outcome := resolveSelection(cat, projects, mode)
+	return &CompleteDraftResult{
+		Projects:     projects,
+		Added:        added,
+		StillMissing: dedupeStrings(stillMissing),
+		Selections:   outcome.selections,
+		Blockers:     outcome.blockers,
+	}, nil
+}
+
+// CompleteDraftResult 是补齐部署草稿的计算结果。
+type CompleteDraftResult struct {
+	// Projects 是预选后的完整服务集合。
+	Projects []string `json:"projects"`
+	// Added 是相对原操作新增的项目。
+	Added []string `json:"added"`
+	// StillMissing 是目录里仍解析不到的项目（上游产物未就绪时如实列出）。
+	StillMissing []string `json:"still_missing"`
+	// Selections 是新集合的依赖闭包快照。
+	Selections []models.ServiceSelection `json:"selections"`
+	// Blockers 是新集合的阻断项。
+	Blockers []string `json:"blockers"`
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if strings.TrimSpace(item) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupeStrings(list []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, item := range list {
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	sort.Strings(out)
+	return out
 }

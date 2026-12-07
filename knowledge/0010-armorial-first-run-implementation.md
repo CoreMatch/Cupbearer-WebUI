@@ -2,7 +2,8 @@
 
 ## Status
 
-Partially implemented (2026-12-07). This entry records the **current state** of
+Partially implemented (2026-12-07; adoption-gap and static-handoff surface
+added the same day). This entry records the **current state** of
 the Armorial first-run work in this repository against the specification in
 [0009](0009-armorial-first-run.md). It is not a feature announcement: the
 project is explicitly a work in progress and is not covered by MC-Contract
@@ -169,7 +170,34 @@ Preview writes nothing except the private upload staging area
 (`internal/import/staging.go`); uploads get an ID, a content digest and a
 size, and the ID maps back to the staged file without path traversal.
 
-### 7. Frontend
+### 7. Adoption gaps and static-site handoff
+
+`internal/settings/selection.go::resolveSelection` now takes the branch mode.
+For `adopt`, a missing required dependency and a missing SDK Handler are
+recorded as **gaps** (`SelectionResult.Gaps`, `PreviewPlan.AdoptionGaps`,
+`ApplyResult.AdoptionGaps`) instead of blocking, and no synthetic
+handler-less entry is injected into the set; `baremetal` and `restore` keep
+the dependency-closure block. Consequently `POST /api/selection/resolve` now
+requires `mode` (400 without it).
+
+`internal/server/handlers_firstrun_gaps.go`:
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST /api/operations/{id}/complete-draft` | Derives the scoped **补齐部署** draft: an independent `import/adopt` operation (`draft.purpose=complete_deployment`, `draft.source_operation`) preselected with the missing component(s) plus their required closure; components still absent from the catalog are listed verbatim in `still_missing` (nothing invented). |
+| `POST /api/operations/{id}/verify-homepage` | Read-only public-site probe. Verified only on positive evidence (expected revision in the body, or a fetchable asset path); the panel's own login address always stays pending even on HTTP 200. Records the independent timestamps `files_published_at` / `homepage_checked_at` / `homepage_verified_at` plus the outcome note. |
+
+`CompleteOperation` merges the server-recorded gaps into the receipt
+(`Receipt.MissingComponents` — the 已接管 · 缺少 SDK Handler badge) and stamps
+`files_published_at` once on first handoff; the client cannot forge or drop
+gaps. `internal/settings/preview.go::staticPublicationBlockers` refuses to
+apply when an external-hosted static publication root is missing or empty.
+Frontend: `frontend/src/firstrun/ReceiptView.tsx` renders the gap badge, the
+two independently timestamped results, and the 复制网站根目录 / 访问 Armorial
+首页 / 重新验证首页 actions; `frontend/src/wizard/FirstRunSteps.tsx::ReceiptStep`
+wires 补齐部署 to the draft endpoint.
+
+### 8. Frontend
 
 `frontend/src/api.ts` carries the typed client for the new surface
 (`postSettingsPreview`, `postSettingsApply`, `postSelectionResolve`,
@@ -245,9 +273,7 @@ this repository does not have. They are **not** silently approximated.
 | Caddy install, route generation, validation and reload; BaoTa site activation | Per-site activation is an execution-layer concern; the settings engine emits the plan and the pending actions, it does not install or reload a web server. |
 | Restore journal, per-item checkpoints, pre-replacement backup | 0009 assigns the restore journal to the Cupbearer side; this panel implements the read-only inventory of what a restore would consume. |
 | The upstream parent CB (release catalog / artifacts) | The upstream identity and channel fields are not in any contract this panel can read yet; no field was invented for them. |
-| **确认接管 / 补齐部署** (0009 §Adoption gaps, added in `0eb1c60`) | Adopting an SDK provider whose handler is absent currently **blocks** the apply instead of registering the observed installation with an "已接管 · 缺少 SDK Handler" receipt, and there is no scoped "补齐部署" draft. The dependency-closure rule itself is implemented; the two admission paths are not. |
-| **Static-site publication and homepage verification** (0009 §Adoption gaps) | The receipt distinguishes "files ready for handoff" from "homepage verified", but there is no probe endpoint: no 静态文件已发布 / 首页待验证 timestamp pair, no 复制网站根目录 / 重新验证首页 action, and no rule that a panel welcome page returning HTTP 200 leaves verification pending. |
-| **Rotation with external consumers** (0009 §Adoption gaps) | Rotation is not implemented at all (see above), so 等待外部更新 / 验证连接 / 记录人工确认 have no surface. |
+| **Rotation with external consumers** (0009 §Adoption gaps) | Rotation itself is assigned to the Core side (see above), so the 等待外部更新 / 验证连接 / 记录人工确认 acknowledgment surface is not built; the panel still only lists affected consumers. |
 | **Import and execution screens** (0009 §Import and execution screens) | 选择导入来源, 核对服务, 部署设置 and 确认变更 are covered by the four-source flow, the inspector, the shared settings form and the preview panel. **执行记录** — per-resource checkpoints, 重试失败步骤, 查看回滚点, and the "database restored but SDK build failed" resume example — is not implemented; the operation ledger records the operation, not per-resource checkpoints. |
 | **Container setup screens** (0009 §Container setup screens) | Not implemented. The container entry still uses the existing advanced Compose operation; there is no 容器环境 / 服务与镜像 / 网络与存储 / 确认容器编排 / 运行与交付 flow, and the selective wizard's backend support for the reviewed service set and mounts does not exist. |
 | **Post-setup settings** (0009 §Post-setup settings) | The secondary entry 开荒后设置 exists in the receipt step, but the page itself (待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复) does not. The UI says so rather than pretending it exists. |

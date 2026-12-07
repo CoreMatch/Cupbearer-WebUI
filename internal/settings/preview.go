@@ -2,6 +2,8 @@ package settings
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -47,7 +49,7 @@ func Preview(req Request) (*models.PreviewPlan, error) {
 
 // buildPlan 组装预览计划。
 func buildPlan(req Request) (*plan, error) {
-	mode, err := req.normalizedMode()
+	mode, err := req.NormalizedMode()
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +61,7 @@ func buildPlan(req Request) (*plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	selection := resolveSelection(cat, req.SelectedProjects)
+	selection := resolveSelection(cat, req.SelectedProjects, mode)
 
 	blockers := []string{}
 	blockers = append(blockers, selection.blockers...)
@@ -101,6 +103,10 @@ func buildPlan(req Request) (*plan, error) {
 	changes, writes, changeBlockers := collectChanges(contexts, mode)
 	blockers = append(blockers, changeBlockers...)
 
+	// 外部托管的静态站：发布根必须已存在且非空，否则在预览阶段就阻断
+	// （规格 §Adoption gaps：静态文件已发布 是独立于首页验证的一项结果）。
+	blockers = append(blockers, staticPublicationBlockers(selection.entries)...)
+
 	consumers, reloads := collectImpacts(contexts)
 
 	selected := []string{}
@@ -110,13 +116,14 @@ func buildPlan(req Request) (*plan, error) {
 	revision := computeRevision(mode, req.RootManifestPath, req.SourceRoot, selected, req.Edits, files)
 
 	public := &models.PreviewPlan{
-		Revision:   revision,
-		Fields:     fields,
-		Changes:    changes,
-		Consumers:  consumers,
-		Reloads:    reloads,
-		Blockers:   blockers,
-		Selections: selection.selections,
+		Revision:     revision,
+		Fields:       fields,
+		Changes:      changes,
+		Consumers:    consumers,
+		Reloads:      reloads,
+		Blockers:     blockers,
+		AdoptionGaps: selection.gaps,
+		Selections:   selection.selections,
 	}
 	if public.Changes == nil {
 		public.Changes = []models.PlanFileChange{}
@@ -213,6 +220,48 @@ func collectChanges(contexts []*serviceContext, mode string) ([]models.PlanFileC
 		}
 	}
 	return changes, writes, blockers
+}
+
+// staticPublicationBlockers 检查外部托管的静态站发布根：目录必须存在且非空。
+// 规格 §Adoption gaps：静态文件已发布 是回执里独立时间戳的一项结果；
+// 面板不发布文件，但预览阶段可以核实发布根的现实状态，避免把空目录交接出去。
+func staticPublicationBlockers(entries []*serviceEntry) []string {
+	blockers := []string{}
+	for _, entry := range entries {
+		if entry.Manifest == nil {
+			continue
+		}
+		if entry.hostingOf() != models.HostingExternal || !entry.isStatic() {
+			continue
+		}
+		root := strings.TrimSpace(entry.Manifest.StaticAssets)
+		if root == "" {
+			continue
+		}
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(entry.SourceDir, filepath.FromSlash(root))
+		}
+		root = filepath.Clean(root)
+		dir, err := os.Open(root)
+		if err != nil {
+			blockers = append(blockers, fmt.Sprintf(
+				"服务 %s 的外部托管静态发布根 %s 不可读：%v（先完成静态文件发布，再应用）", entry.Project, root, err))
+			continue
+		}
+		names, readErr := dir.Readdirnames(2)
+		dir.Close()
+		if readErr != nil && len(names) == 0 {
+			blockers = append(blockers, fmt.Sprintf(
+				"服务 %s 的外部托管静态发布根 %s 无法读取内容：%v", entry.Project, root, readErr))
+			continue
+		}
+		if len(names) == 0 {
+			blockers = append(blockers, fmt.Sprintf(
+				"服务 %s 的外部托管静态发布根 %s 为空：静态文件尚未发布，先发布再应用", entry.Project, root))
+		}
+	}
+	sort.Strings(blockers)
+	return blockers
 }
 
 // unresolvedBlockers 列出必填字段未解析出取值的阻断项。

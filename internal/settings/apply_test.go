@@ -264,6 +264,7 @@ func TestSelectionResolveEndpoint(t *testing.T) {
 	router := newSettingsRouter()
 
 	recorder := postJSON(t, router, "/api/selection/resolve", map[string]any{
+		"mode":               "baremetal",
 		"root_manifest_path": fixture.manifest,
 		"source_root":        fixture.dir,
 		"selected_projects":  []string{"skin-service"},

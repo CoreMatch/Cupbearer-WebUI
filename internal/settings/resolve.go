@@ -121,7 +121,8 @@ func (e *BlockedError) Error() string {
 }
 
 // mode 归一化并校验。
-func (r Request) normalizedMode() (string, error) {
+// NormalizedMode 返回规范的开荒分支名（adopt / restore / baremetal）。
+func (r Request) NormalizedMode() (string, error) {
 	switch strings.ToLower(strings.TrimSpace(r.Mode)) {
 	case ModeAdopt:
 		return ModeAdopt, nil

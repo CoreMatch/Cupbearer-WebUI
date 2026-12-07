@@ -48,6 +48,7 @@ func Apply(req Request) (*models.ApplyResult, error) {
 			Applied:       false,
 			InventoryOnly: true,
 			WrittenFiles:  []string{},
+			AdoptionGaps:  built.public.AdoptionGaps,
 		}, nil
 	}
 	for _, write := range built.writes {
@@ -66,6 +67,7 @@ func Apply(req Request) (*models.ApplyResult, error) {
 		Applied:        true,
 		WrittenFiles:   written,
 		PendingActions: pendingActions(built),
+		AdoptionGaps:   built.public.AdoptionGaps,
 	}, nil
 }
 

@@ -8,15 +8,19 @@
 //
 // 本组件是纯展示：不发请求、不读本地存储、不触发任何副作用。
 
-import { useMemo } from "react";
-import { Badge, Banner, Inset, Panel } from "@ha/ui";
-import { CircleCheck, ExternalLink, TriangleAlert } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Badge, Banner, Button, Inset, Panel } from "@ha/ui";
+import { CircleCheck, Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import { hostingOwnerLabel } from "./ServiceSelectionList";
+import { verifyOperationHomepage } from "../api";
+import type { HomepageVerification } from "../api";
 import type { OperationKind, OperationMode, Receipt } from "../api";
 
 export type ReceiptViewProps = {
   /** 分支特定的完成回执。 */
   receipt: Receipt;
+  /** 回执刷新回调（重新验证首页后把最新结果交回向导）。 */
+  onVerification?: (result: HomepageVerification) => void;
 };
 
 const OPERATION_KIND_LABEL: Record<OperationKind, string> = {
@@ -46,7 +50,19 @@ function looksLikeSdkHandlerControlEndpoint(url: string): boolean {
   return lowered.includes("sdk-handler") || lowered.includes("sdkhandler");
 }
 
-export function ReceiptView({ receipt }: ReceiptViewProps) {
+// formatTime 把回执时间戳呈现为本地可读时间；空值显示占位。
+function formatTime(value?: string): string {
+  if (!value || value.startsWith("0001-")) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString();
+}
+
+export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
+  const [verification, setVerification] = useState<HomepageVerification | null>(null);
+  const [verifyPending, setVerifyPending] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
+  const [copiedRoot, setCopiedRoot] = useState(false);
   const versions = useMemo(() => Object.entries(receipt.versions ?? {}), [receipt.versions]);
   const sdkRevisions = useMemo(
     () => Object.entries(receipt.sdk_build_revision ?? {}),
@@ -62,6 +78,11 @@ export function ReceiptView({ receipt }: ReceiptViewProps) {
   const homepageVerified = receipt.homepage_verified === true;
   const homepage = receipt.homepage ?? "";
   const homepageSuspicious = homepage.length > 0 && looksLikeSdkHandlerControlEndpoint(homepage);
+  // 本地刚完成的验证优先于回执快照。
+  const effectiveVerified = verification ? verification.homepage_verified : homepageVerified;
+  const effectiveCheckedAt = verification?.homepage_checked_at ?? receipt.homepage_checked_at;
+  const effectiveVerifiedAt = verification?.homepage_verified_at ?? receipt.homepage_verified_at;
+  const effectiveNote = verification?.homepage_verify_note ?? receipt.homepage_verify_note;
 
   return (
     <div className="space-y-5">
@@ -106,7 +127,7 @@ export function ReceiptView({ receipt }: ReceiptViewProps) {
       <div className="rounded-lg border border-accent/40 bg-accent/5 px-5 py-5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-bold text-ink">给操作员的主页</h3>
-          {homepageVerified ? <Badge tone="ok">主页已验证</Badge> : <Badge tone="warn">主页未验证</Badge>}
+          {effectiveVerified ? <Badge tone="ok">主页已验证</Badge> : <Badge tone="warn">主页未验证</Badge>}
         </div>
         {homepage ? (
           <a
@@ -133,37 +154,116 @@ export function ReceiptView({ receipt }: ReceiptViewProps) {
         ) : null}
       </div>
 
-      {/* 外部托管下的两种状态 */}
-      {isExternalHosting ? (
+      {/* 接管缺口：已接管 · 缺少 <组件>（规格 §Adoption gaps） */}
+      {(receipt.missing_components ?? []).length > 0 ? (
+        <Panel className="border-warn/40 px-5 py-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold text-ink">已接管 · 组件待补齐</h3>
+            <Badge tone="warn">{receipt.missing_components!.length} 项缺口</Badge>
+          </div>
+          <div className="mt-3 space-y-2">
+            {(receipt.missing_components ?? []).map((gap) => (
+              <div
+                key={gap.project}
+                className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-base px-3 py-2 text-sm"
+              >
+                <span className="font-mono font-semibold text-ink">{gap.project}</span>
+                <Badge tone="warn">
+                  {gap.project === "ha-webui-sdkhandler" ? "缺少 SDK Handler" : "缺少组件"}
+                </Badge>
+                <span className="text-ink-muted">{gap.reason}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-sm text-ink-muted">
+            服务已按观察到的安装注册；关闭本回执不影响登记。用「补齐部署」开一份独立草稿，
+            预选缺失组件与其必需依赖。
+          </p>
+        </Panel>
+      ) : null}
+
+      {/* 外部托管下的两种独立时间戳结果 + 动作 */}
+      {isExternalHosting || (receipt.missing_components ?? []).length > 0 ? (
         <Panel className="px-5 py-5">
           <h3 className="text-base font-bold text-ink">外部托管交接状态</h3>
           <div className="mt-3 space-y-2">
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-base px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">文件就绪待交接</span>
-              {filesReady ? (
-                <Badge tone="ok">已就绪</Badge>
-              ) : (
-                <Badge tone="neutral">未就绪</Badge>
-              )}
-              <span className="text-ink-muted">
-                产物已产出到外部托管方需要的文档根 / 上游地址；接入动作由操作员在外部完成。
-              </span>
+              <span className="font-semibold text-ink">静态文件已发布</span>
+              {filesReady ? <Badge tone="ok">已发布</Badge> : <Badge tone="neutral">未发布</Badge>}
+              <span className="text-ink-faint">时间：{formatTime(receipt.files_published_at)}</span>
+              {receipt.published_root ? (
+                <span className="break-all font-mono text-ink-muted">{receipt.published_root}</span>
+              ) : null}
+              {receipt.published_revision ? (
+                <Badge tone="info">修订 {receipt.published_revision}</Badge>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-base px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">主页已验证</span>
-              {homepageVerified ? (
-                <Badge tone="ok">已验证</Badge>
-              ) : (
-                <Badge tone="warn">未验证</Badge>
-              )}
-              <span className="text-ink-muted">
-                外部托管下的主页验证是独立一步：文件就绪不等于主页可用。
+              <span className="font-semibold text-ink">
+                {effectiveVerified ? "首页已验证" : "首页待验证"}
               </span>
+              {effectiveVerified ? <Badge tone="ok">已验证</Badge> : <Badge tone="warn">待验证</Badge>}
+              <span className="text-ink-faint">最近检查：{formatTime(effectiveCheckedAt)}</span>
+              {effectiveVerified ? (
+                <span className="text-ink-faint">验证通过：{formatTime(effectiveVerifiedAt)}</span>
+              ) : null}
             </div>
-            {filesReady && !homepageVerified ? (
+            {effectiveNote ? (
+              <p className="text-sm text-ink-muted">最近一次验证结论：{effectiveNote}</p>
+            ) : null}
+            {filesReady && !effectiveVerified ? (
               <p className="text-sm text-warn">
-                当前只有「文件就绪待交接」：产物已备好，但主页尚未验证通过。
+                当前只有「静态文件已发布」：产物已备好，但主页尚未验证通过。
               </p>
+            ) : null}
+            {verifyError ? <p className="text-sm text-warn">验证请求失败：{verifyError}</p> : null}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {receipt.published_root ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(receipt.published_root ?? "").then(() => {
+                    setCopiedRoot(true);
+                    window.setTimeout(() => setCopiedRoot(false), 2000);
+                  });
+                }}
+              >
+                <Copy size={14} strokeWidth={2} aria-hidden />
+                {copiedRoot ? "已复制" : "复制网站根目录"}
+              </Button>
+            ) : null}
+            {homepage ? (
+              <a
+                href={homepage}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 rounded-md border border-edge bg-base px-3 py-1.5 text-sm text-accent"
+              >
+                访问 Armorial 首页
+                <ExternalLink size={14} strokeWidth={2} aria-hidden />
+              </a>
+            ) : null}
+            {homepage ? (
+              <Button
+                variant="outline"
+                disabled={verifyPending}
+                onClick={() => {
+                  setVerifyPending(true);
+                  setVerifyError("");
+                  verifyOperationHomepage(receipt.operation_id)
+                    .then((result) => {
+                      setVerification(result);
+                      onVerification?.(result);
+                    })
+                    .catch((error: unknown) => {
+                      setVerifyError(error instanceof Error ? error.message : String(error));
+                    })
+                    .finally(() => setVerifyPending(false));
+                }}
+              >
+                {verifyPending ? "验证中…" : "重新验证首页"}
+              </Button>
             ) : null}
           </div>
         </Panel>

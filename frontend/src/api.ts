@@ -513,6 +513,8 @@ export const api = {
   getOperation,
   getOperationReceipt,
   completeOperation,
+  verifyOperationHomepage,
+  createCompleteDraft,
 };
 
 export function isDeployable(entry: DeployManifestEntry): boolean {
@@ -665,8 +667,16 @@ export type PreviewPlan = {
   reloads: string[];
   // blockers 为空表示可应用。
   blockers: string[];
+  // adoption_gaps 是采纳分支登记的接管缺口（规格 §Adoption gaps）。
+  adoption_gaps?: MissingComponent[];
   // selections 是本次生效的服务集合快照。
   selections?: ServiceSelection[];
+};
+
+// 一个"已接管但组件缺失"的缺口条目。
+export type MissingComponent = {
+  project: string;
+  reason: string;
 };
 
 // 应用预览后的结果。
@@ -678,6 +688,8 @@ export type ApplyResult = {
   inventory_only: boolean;
   // pending_actions 是需要操作员手工完成的动作（如外部管理器的手工 reload）。
   pending_actions?: string[];
+  // adoption_gaps 是本次应用登记的接管缺口（仅采纳分支）。
+  adoption_gaps?: MissingComponent[];
 };
 
 // 导入检视出的一个服务。
@@ -762,8 +774,18 @@ export type Receipt = {
   homepage?: string;
   // files_ready_for_handoff 表示外部托管下"文件就绪待交接"。
   files_ready_for_handoff?: boolean;
+  // published_root / published_revision：静态发布根与已发布修订号。
+  published_root?: string;
+  published_revision?: string;
+  // 静态文件已发布 / 首页待验证 / 首页已验证 是各自独立时间戳的结果。
+  files_published_at?: string;
+  homepage_checked_at?: string;
+  homepage_verified_at?: string;
+  homepage_verify_note?: string;
   // homepage_verified 表示主页已验证。
   homepage_verified?: boolean;
+  // missing_components：已接管 · 缺少 <组件>（规格 §Adoption gaps）。
+  missing_components?: MissingComponent[];
   // degraded 记录降级项（某个服务缺席或健康降级）。
   degraded?: string[];
   completed_at: string;
@@ -783,6 +805,15 @@ export type Operation = {
   inventory?: ImportInventory;
   // receipt 是完成回执。
   receipt?: Receipt;
+  // adoption_gaps 是最近一次应用登记的接管缺口。
+  adoption_gaps?: MissingComponent[];
+  // settings 是最近一次预览/应用的清单上下文（补齐部署草稿复用）。
+  settings?: {
+    mode: string;
+    root_manifest_path?: string;
+    source_root?: string;
+    selected_projects?: string[];
+  };
   blockers?: string[];
   created_at: string;
   updated_at: string;
@@ -988,4 +1019,46 @@ export async function completeOperation(id: string, receipt: Partial<Receipt>): 
     method: "POST",
     body: JSON.stringify(receipt ?? {}),
   });
+}
+
+// 重新验证首页的结果（规格 §Adoption gaps：两个独立时间戳的结果）。
+export type HomepageVerification = {
+  homepage_verified: boolean;
+  homepage_checked_at: string;
+  homepage_verified_at?: string;
+  homepage_verify_note: string;
+  files_ready_for_handoff?: boolean;
+  files_published_at?: string;
+  published_root?: string;
+  published_revision?: string;
+};
+
+export async function verifyOperationHomepage(
+  id: string,
+  input?: { homepage?: string; expected_revision?: string; asset_path?: string },
+): Promise<HomepageVerification> {
+  return requestEnvelope<HomepageVerification>(
+    `/api/operations/${encodeURIComponent(id)}/verify-homepage`,
+    { method: "POST", body: JSON.stringify(input ?? {}) },
+  );
+}
+
+// 补齐部署草稿：独立操作 + 预选缺失组件与其必需依赖（规格 §Adoption gaps）。
+export type CompleteDraftResult = {
+  operation: Operation;
+  projects: string[];
+  added: string[];
+  still_missing: string[];
+  selections: ServiceSelection[];
+  blockers: string[];
+};
+
+export async function createCompleteDraft(
+  id: string,
+  missingProjects?: string[],
+): Promise<CompleteDraftResult> {
+  return requestEnvelope<CompleteDraftResult>(
+    `/api/operations/${encodeURIComponent(id)}/complete-draft`,
+    { method: "POST", body: JSON.stringify(missingProjects?.length ? { missing_projects: missingProjects } : {}) },
+  );
 }
