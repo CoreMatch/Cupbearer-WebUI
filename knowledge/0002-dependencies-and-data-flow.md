@@ -69,4 +69,4 @@ Record the verified dependency and data-flow shape:
 - `internal/models/config.go::DefaultConfig` — defaults.
 - `internal/server/router.go::NewRouter` — SPA fallback and 503 hint.
 - `frontend/package.json` — React 19 / Vite 7 / `tsc && vite build`.
-- `Dockerfile:L5-L19 fp=40fd5a7b`, `Dockerfile:L36-L37 fp=ef2e13fc` — frontend build stage and copy.
+- `Dockerfile:L5-L19 fp=40fd5a7b`, `Dockerfile:L36-L37 fp=da4c91e1` — frontend build stage and copy.

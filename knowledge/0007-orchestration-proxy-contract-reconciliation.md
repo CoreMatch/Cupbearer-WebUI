@@ -53,7 +53,7 @@ Differences from the design-doc assumptions that matter:
 
 ### Manager gate semantics
 
-The trigger gate (`internal/server/handlers_orchestration.go::gateManagedProjects`)
+The trigger gate (`internal/server/handlers_orchestration.go::gateProjectActions`)
 judges by the manifest-declared `manager`, matching the design: only
 `manager: tinyvisor` projects may be deployed/rolled back from this panel;
 `aapanel`/`manual` answer 409 with per-project readable reasons, `external`

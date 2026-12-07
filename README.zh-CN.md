@@ -1,12 +1,12 @@
 <div align="center">
-  <h1>Armorial MaintenanceView</h1>
+  <h1>Cupbearer WebUI</h1>
   <p><strong>部署之间的运维工作，一个控制台完成。</strong></p>
   <p><a href="./README.md">English</a></p>
 </div>
 
-Armorial MaintenanceView 为 Armorial 运维人员提供一个浏览器控制台，涵盖初始化、预检、部署、回滚、状态与运行记录检查。它支持裸金属和容器路径，同时将部署凭据保留在服务端。
+Cupbearer WebUI 为 Armorial 运维人员提供一个浏览器控制台，涵盖初始化、预检、部署、回滚、状态与运行记录检查。它支持裸金属和容器路径，同时将部署凭据保留在服务端。
 
-## 为什么选择 MaintenanceView
+## 为什么选择 Cupbearer WebUI
 
 - **向导可续跑。** 七步初始化流程在中断后保留进度，便于继续。
 - **双路径共用。** 运维人员可在同一控制台处理裸金属服务与托管容器。
@@ -19,7 +19,7 @@ Armorial MaintenanceView 为 Armorial 运维人员提供一个浏览器控制台
 - [Cupbearer 后端](https://github.com/CoreMatch/Cupbearer) — 部署与交付服务
 - [控制台前端](frontend/src/) — 浏览器界面源码
 - [Armorial Cupbearer API 契约](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — 版本化集成接口
-- [部署者文档](https://wiki.mcnb.dev/deploy/) — Armorial 运维指引
+- [Cupbearer 文档](https://wiki.mcnb.dev/deploy/) — Armorial 运维指引
 
 ## 边界
 

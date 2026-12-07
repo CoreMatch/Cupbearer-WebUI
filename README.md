@@ -1,12 +1,12 @@
 <div align="center">
-  <h1>Armorial MaintenanceView</h1>
+  <h1>Cupbearer WebUI</h1>
   <p><strong>One console for the work between deployments.</strong></p>
   <p><a href="./README.zh-CN.md">简体中文</a></p>
 </div>
 
-Armorial MaintenanceView gives Armorial operators one browser console for initialization, preflight, deployment, rollback, status, and run inspection. It supports bare-metal and container paths while keeping deployment credentials on the server.
+Cupbearer WebUI gives Armorial operators one browser console for initialization, preflight, deployment, rollback, status, and run inspection. It supports bare-metal and container paths while keeping deployment credentials on the server.
 
-## Why MaintenanceView
+## Why Cupbearer WebUI
 
 - **Resume the wizard.** A seven-step initialization flow preserves progress across interrupted runs.
 - **Support both paths.** Operators can work with bare-metal services and managed containers from the same console.
@@ -19,7 +19,7 @@ Armorial MaintenanceView gives Armorial operators one browser console for initia
 - [Cupbearer backend](https://github.com/CoreMatch/Cupbearer) — deployment and delivery service
 - [Console frontend](frontend/src/) — browser interface source
 - [Armorial Cupbearer API contract](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
-- [Deployer documentation](https://wiki.mcnb.dev/deploy/) — Armorial operations guidance
+- [Cupbearer documentation](https://wiki.mcnb.dev/deploy/) — Armorial operations guidance
 
 ## Boundary
 
