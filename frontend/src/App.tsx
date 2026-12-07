@@ -244,9 +244,9 @@ export default function App() {
             <h2 className="text-xl font-bold text-ink">首次设置</h2>
             <div className="flex flex-wrap gap-3">
               <Button variant="primary" onClick={() => setView("deploy")}>
-                {loadWizardState().path ? "继续部署向导" : "部署新环境"}
+                {loadWizardState().path ? "继续部署向导" : "开荒部署"}
               </Button>
-              <Button variant="outline" onClick={() => setView("import")}>导入已有服务</Button>
+              <Button variant="outline" onClick={() => setView("import")}>开荒导入</Button>
               <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button>
             </div>
           </section>

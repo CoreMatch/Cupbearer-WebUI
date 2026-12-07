@@ -47,6 +47,8 @@ export type DiscoveryCandidate = {
   evidence: string[];
   blockers: string[];
   importable: boolean;
+  settings?: { config: string; port: number; public_origin?: string; version: string; revision: string };
+  settings_error?: string;
   existing_manifest: boolean;
   imported: boolean;
 };
@@ -68,7 +70,7 @@ export type DiscoveryImportItem = {
   health_status: number;
 };
 
-export type DiscoveryImportRequest = { root: string; items: DiscoveryImportItem[]; import_manifests?: boolean };
+export type DiscoveryImportRequest = { root: string; items?: DiscoveryImportItem[]; import_manifests?: boolean; configured_directory?: string; settings_revision?: string };
 
 export type DiscoveryImportResult = {
   imported: { project: string; source_path: string }[];

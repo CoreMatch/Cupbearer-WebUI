@@ -114,6 +114,24 @@ export default function DiscoverySection({ onImported }: { onImported: (count: n
     }
   }
 
+  async function adoptCurrent(root: string, candidate: DiscoveryCandidate) {
+    if (!candidate.settings?.revision) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.orchestrationDiscoveryImport({
+        root, configured_directory: candidate.directory, settings_revision: candidate.settings.revision,
+      });
+      setNotice(`已按现有配置登记 ${candidate.display_name}。`);
+      await Promise.all([load(), onImported(result.imported.length)]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function importManifests(root: string) {
     setBusy(true);
     setError(null);
@@ -185,6 +203,18 @@ export default function DiscoverySection({ onImported }: { onImported: (count: n
                 <div className="truncate font-mono text-xs text-ink-faint">{candidate.directory}</div>
               </div>
             </div>
+            {manifestCandidate && candidate.settings && !candidate.imported ? (
+              <Inset className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <div className="text-sm">
+                  <p>当前配置 · {candidate.settings.config}</p>
+                  <p>HTTP 端口 {candidate.settings.port}{candidate.settings.public_origin && ` · ${candidate.settings.public_origin}`}</p>
+                </div>
+                <Button disabled={busy || !candidate.importable} onClick={() => void adoptCurrent(root, candidate)}>
+                  使用现有配置接管
+                </Button>
+              </Inset>
+            ) : null}
+            {manifestCandidate && candidate.settings_error && <p className="text-sm text-warn">{candidate.settings_error}</p>}
             {blocked ? <div className="text-sm text-warn">{candidate.blockers.join("；")}</div> : null}
             {!candidate.port ? <div className="text-sm text-warn">未探测到健康端点，可核对后手动填写。</div> : null}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
