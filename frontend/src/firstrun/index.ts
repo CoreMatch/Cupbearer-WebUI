@@ -25,6 +25,9 @@ export type { ImportInspectorProps } from "./ImportInspector";
 export { ReceiptView, operationKindLabel, operationModeLabel } from "./ReceiptView";
 export type { ReceiptViewProps } from "./ReceiptView";
 
+export { LedgerView, stepStatusLabel, rollbackPointLabel } from "./LedgerView";
+export type { LedgerViewProps } from "./LedgerView";
+
 // 组件用到的共享类型一并转出，调用方不必再去 ../api 单独引。
 export type {
   FieldSource,
@@ -43,4 +46,9 @@ export type {
   ImportInventory,
   ImportSource,
   Receipt,
+  LedgerData,
+  LedgerStepInput,
+  OperationRunStep,
+  OperationStepStatus,
+  RollbackPoint,
 } from "../api";

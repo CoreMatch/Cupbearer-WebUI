@@ -515,6 +515,11 @@ export const api = {
   completeOperation,
   verifyOperationHomepage,
   createCompleteDraft,
+  getOperationLedger,
+  postLedgerStep,
+  retryLedgerStep,
+  postRollbackPoint,
+  getRollbackPoints,
 };
 
 export function isDeployable(entry: DeployManifestEntry): boolean {
@@ -814,6 +819,9 @@ export type Operation = {
     source_root?: string;
     selected_projects?: string[];
   };
+  // run_steps / rollback_points 是执行账本（服务端落盘，跨浏览器一致）。
+  run_steps?: OperationRunStep[];
+  rollback_points?: RollbackPoint[];
   blockers?: string[];
   created_at: string;
   updated_at: string;
@@ -1061,4 +1069,117 @@ export async function createCompleteDraft(
     `/api/operations/${encodeURIComponent(id)}/complete-draft`,
     { method: "POST", body: JSON.stringify(missingProjects?.length ? { missing_projects: missingProjects } : {}) },
   );
+}
+
+// ---- 执行记录账本（规格 §Import and execution screens）----
+//
+// 账本在服务端：换一个浏览器打开同一次运行必须看到同样的检查点。
+// 面板不执行步骤本身（执行归 Cupbearer / 操作员），只登记状态、时间与结果。
+
+// 单个资源步骤的状态。
+export type OperationStepStatus =
+  | "waiting_operator"
+  | "running"
+  | "completed"
+  | "failed"
+  | "recovered";
+
+// 执行账本里的一条逐项检查点：资源、动作、状态、时间与结果。
+export type OperationRunStep = {
+  name: string;
+  resource: string;
+  action: string;
+  status: OperationStepStatus;
+  result?: string;
+  started_at?: string;
+  finished_at?: string;
+  rollback_point_ref?: string;
+  staged_credential?: boolean;
+};
+
+// 替换/恢复前留下的回滚点引用（备份本体归 Cupbearer 侧）。
+export type RollbackPoint = {
+  id: string;
+  target: string;
+  kind: "database" | "directory" | "service";
+  backup_identity?: string;
+  created_at: string;
+  recovery_state?: "available" | "restored" | "discarded" | "";
+};
+
+// 账本统一响应形状。
+export type LedgerData = {
+  operation_id: string;
+  operation_status: OperationStatus;
+  run_steps: OperationRunStep[];
+  rollback_points: RollbackPoint[];
+};
+
+// 步骤登记请求体（同一 name 重复登记视为覆盖更新，幂等）。
+export type LedgerStepInput = {
+  name: string;
+  resource: string;
+  action: string;
+  status: OperationStepStatus;
+  result?: string;
+  started_at?: string;
+  finished_at?: string;
+  rollback_point_ref?: string;
+  staged_credential?: boolean;
+};
+
+function normalizeLedger(data: LedgerData): LedgerData {
+  return {
+    ...data,
+    run_steps: data.run_steps ?? [],
+    rollback_points: data.rollback_points ?? [],
+  };
+}
+
+// 读取执行账本（跨浏览器一致：数据在服务端）。
+export async function getOperationLedger(id: string): Promise<LedgerData> {
+  return normalizeLedger(
+    await requestEnvelope<LedgerData>(`/api/operations/${encodeURIComponent(id)}/ledger`),
+  );
+}
+
+// 登记/更新一个资源步骤的检查点。
+export async function postLedgerStep(id: string, step: LedgerStepInput): Promise<LedgerData> {
+  return normalizeLedger(
+    await requestEnvelope<LedgerData>(`/api/operations/${encodeURIComponent(id)}/ledger/steps`, {
+      method: "POST",
+      body: JSON.stringify(step),
+    }),
+  );
+}
+
+// 重试失败步骤：沿用同一操作 ID 与既有检查点续跑，回滚点不变。
+export async function retryLedgerStep(id: string, stepName: string): Promise<LedgerData> {
+  return normalizeLedger(
+    await requestEnvelope<LedgerData>(`/api/operations/${encodeURIComponent(id)}/ledger/retry`, {
+      method: "POST",
+      body: JSON.stringify({ step: stepName }),
+    }),
+  );
+}
+
+// 登记替换前的回滚点引用。
+export async function postRollbackPoint(
+  id: string,
+  input: { id?: string; target: string; kind: RollbackPoint["kind"]; backup_identity?: string; recovery_state?: string },
+): Promise<LedgerData> {
+  return normalizeLedger(
+    await requestEnvelope<LedgerData>(`/api/operations/${encodeURIComponent(id)}/ledger/rollback`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+// 查看回滚点（受影响目标与恢复状态）。
+export async function getRollbackPoints(id: string): Promise<RollbackPoint[]> {
+  const result = await requestEnvelope<{ rollback_points?: RollbackPoint[] }>(
+    `/api/operations/${encodeURIComponent(id)}/rollback-points`,
+  );
+  return result.rollback_points ?? [];
 }

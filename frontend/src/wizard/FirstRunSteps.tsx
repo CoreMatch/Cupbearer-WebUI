@@ -17,7 +17,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Banner, Button, Field, Inset, Input, Panel, Select, Spinner } from "@ha/ui";
 import { api, ApiError } from "../api";
-import { PreviewPanel, ReceiptView, ServiceSelectionList } from "../firstrun";
+import { PreviewPanel, ReceiptView, ServiceSelectionList, LedgerView } from "../firstrun";
+import type { LedgerData } from "../api";
 import type {
   ApplyResult,
   FieldEdits,
@@ -1018,6 +1019,50 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onComplet
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftInfo, setDraftInfo] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [ledger, setLedger] = useState<LedgerData | null>(null);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
+  const [retryingStep, setRetryingStep] = useState<string | null>(null);
+
+  // 执行账本落服务端：换一个浏览器打开同一次运行看到同样的检查点。
+  useEffect(() => {
+    if (!operationId) {
+      setLedger(null);
+      setLedgerError(null);
+      return;
+    }
+    let cancelled = false;
+    setLedgerBusy(true);
+    api
+      .getOperationLedger(operationId)
+      .then((next) => {
+        if (cancelled) return;
+        setLedger(next);
+        setLedgerError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLedger(null);
+        setLedgerError(failureMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLedgerBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [operationId]);
+
+  function retryStep(stepName: string) {
+    if (!operationId) return;
+    setRetryingStep(stepName);
+    setLedgerError(null);
+    api
+      .retryLedgerStep(operationId, stepName)
+      .then((next) => setLedger(next))
+      .catch((err) => setLedgerError(failureMessage(err)))
+      .finally(() => setRetryingStep(null));
+  }
 
   const onReceiptRef = useRef(onReceipt);
   useEffect(() => {
@@ -1123,6 +1168,8 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onComplet
       ) : null}
       {draftInfo ? <p className="text-sm text-ink-muted">{draftInfo}</p> : null}
       {draftError ? <p className="text-sm text-warn">补齐部署草稿创建失败：{draftError}</p> : null}
+
+      <LedgerView ledger={ledger} busy={ledgerBusy} error={ledgerError} onRetry={retryStep} retrying={retryingStep} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" onClick={() => onOpenPostSetup?.()}>

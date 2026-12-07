@@ -291,7 +291,19 @@ import { api, postSettingsPreview, type PreviewPlan, type Receipt } from "./api"
 - 「复制网站根目录」仅在 `published_root` 存在时出现；「访问 Armorial 首页」仅在 `homepage` 存在时出现。
 - `ReceiptStep` 在缺口存在时提供「补齐部署」按钮，调用 `api.createCompleteDraft`，把新草稿操作 ID 通过 `onCompleteDraft` 交回，并如实展示 `still_missing`（待上游产物就绪）。
 
-## 11. 验证记录
+## 11. 执行记录（LedgerView，knowledge/0009 §Import and execution screens，2026-12-07 增补）
+
+- `LedgerView` 是纯展示件：账本数据 `LedgerData`（`run_steps` / `rollback_points`）由 `ReceiptStep` 经
+  `api.getOperationLedger` 取回后以 props 传入；换一个浏览器打开同一操作 ID 必须看到同样的检查点（数据在服务端）。
+- 每个检查点一行：资源 / 动作 / 状态徽标（等待操作员 / 运行中 / 完成 / 失败 / 已恢复）/ 时间 / 结果；
+  `staged_credential` 为真时附「使用暂存凭据」徽标（明文永不入账）。
+- 只有 `failed` 步骤出现「重试失败步骤」按钮；`onRetry` 调 `api.retryLedgerStep`，沿用同一操作 ID，
+  已完成步骤与回滚点不变（规格验收例：数据库已恢复 + SDK 构建失败 → 重试只重跑构建）。
+- `rollback_points` 非空时渲染「回滚点」区：ID、受影响目标（数据库 / 目录 / 服务）、恢复状态
+  （可回滚 / 已用它回滚 / 已丢弃）与登记时间。
+- 账本为空时如实提示"这次运行还没有登记任何检查点"，不臆造进度。
+
+## 12. 验证记录
 
 | 检查 | 结果 |
 |---|---|
