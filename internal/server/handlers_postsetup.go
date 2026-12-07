@@ -37,19 +37,19 @@ func (h *Handler) PostSetupOverview(c *gin.Context) {
 	mode, err := input.NormalizedMode()
 	if err != nil {
 		writeSettingsError(c, err)
-		return;
+		return
 	}
 
 	// 只读解析：选择集合 + 预览计划。任一失败按设置域错误翻译。
 	selection, err := settings.ResolveSelection(input)
 	if err != nil {
 		writeSettingsError(c, err)
-		return;
+		return
 	}
 	plan, err := settings.Preview(input)
 	if err != nil {
 		writeSettingsError(c, err)
-		return;
+		return
 	}
 
 	// 实例范围内的操作：根清单/源根匹配的落盘记录。

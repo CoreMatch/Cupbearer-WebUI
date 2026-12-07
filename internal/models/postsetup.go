@@ -42,15 +42,15 @@ type PostSetupService struct {
 
 // PostSetupSite 是「访问与托管」的一行。
 type PostSetupSite struct {
-	Project     string       `json:"project"`
-	PublicURL   string       `json:"public_url,omitempty"`
-	Hosting     HostingOwner `json:"hosting"`
-	StaticRoot  string       `json:"static_root,omitempty"`
-	Revision    string       `json:"revision,omitempty"`
-	HomepageVerified bool    `json:"homepage_verified"`
-	LastCheckedAt    string  `json:"last_checked_at,omitempty"`
-	VerifiedAt       string  `json:"verified_at,omitempty"`
-	OperationID      string  `json:"operation_id,omitempty"`
+	Project          string       `json:"project"`
+	PublicURL        string       `json:"public_url,omitempty"`
+	Hosting          HostingOwner `json:"hosting"`
+	StaticRoot       string       `json:"static_root,omitempty"`
+	Revision         string       `json:"revision,omitempty"`
+	HomepageVerified bool         `json:"homepage_verified"`
+	LastCheckedAt    string       `json:"last_checked_at,omitempty"`
+	VerifiedAt       string       `json:"verified_at,omitempty"`
+	OperationID      string       `json:"operation_id,omitempty"`
 }
 
 // PostSetupCredential 是「凭据与授权」的一行（只给字段名，不给明文）。
@@ -64,14 +64,14 @@ type PostSetupCredential struct {
 
 // PostSetupRun 是「运行与恢复」的一行近期运行。
 type PostSetupRun struct {
-	OperationID    string           `json:"operation_id"`
-	Kind           OperationKind    `json:"kind"`
-	Mode           OperationMode    `json:"mode"`
-	Status         OperationStatus  `json:"status"`
-	UpdatedAt      string           `json:"updated_at,omitempty"`
-	FailedSteps    []string         `json:"failed_steps,omitempty"`
-	RollbackPoints []RollbackPoint  `json:"rollback_points,omitempty"`
-	Interrupted    bool             `json:"interrupted,omitempty"`
+	OperationID    string          `json:"operation_id"`
+	Kind           OperationKind   `json:"kind"`
+	Mode           OperationMode   `json:"mode"`
+	Status         OperationStatus `json:"status"`
+	UpdatedAt      string          `json:"updated_at,omitempty"`
+	FailedSteps    []string        `json:"failed_steps,omitempty"`
+	RollbackPoints []RollbackPoint `json:"rollback_points,omitempty"`
+	Interrupted    bool            `json:"interrupted,omitempty"`
 }
 
 // PostSetupOverview 是开荒后设置页的服务端总览。
