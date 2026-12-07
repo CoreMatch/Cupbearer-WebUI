@@ -26,13 +26,33 @@ import (
 
 var runIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-// writeRawPassthrough 把上游 data 段原样放进本服务信封透传。
+// writeRawPassthrough 把上游 data 段放进本服务信封透传。
+//
+// 上游 data 段在发往浏览器前按规格脱敏（knowledge/0009 §Credentials and
+// configuration：计划、运行日志与状态响应不得携带密钥明文）。脱敏只作用在
+// 出站响应上，服务端出站请求（X-Deploy-Token 注入）不受影响。
 func writeRawPassthrough(c *gin.Context, message string, raw json.RawMessage, uerr *cupbearer.UpstreamError) {
 	if uerr != nil {
 		writeUpstreamError(c, uerr)
 		return
 	}
-	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope(message, raw))
+	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope(message, redactUpstreamPayload(c, raw)))
+}
+
+// credentialHintsPathSuffix 是凭据提示端点的路径后缀。
+//
+// 这是上游唯一允许回显"已验证可追溯"的凭据的出口（前端要拿它做"复用既有
+// 密码"预填，knowledge 0008）。它不属于规格点名的计划/运行/状态响应，故
+// 不做脱敏；其余代理响应一律脱敏。
+const credentialHintsPathSuffix = "/credential-hints"
+
+// redactUpstreamPayload 对发往浏览器的上游负载做凭据脱敏。
+func redactUpstreamPayload(c *gin.Context, raw json.RawMessage) json.RawMessage {
+	if c != nil && c.Request != nil && c.Request.URL != nil &&
+		strings.HasSuffix(c.Request.URL.Path, credentialHintsPathSuffix) {
+		return raw
+	}
+	return redactSecrets(raw)
 }
 
 // mustEnvelope 组装 {success, message, data} 信封；raw 已是 JSON 值。
@@ -212,7 +232,7 @@ func (h *Handler) TriggerDeploy(c *gin.Context) {
 		return
 	}
 
-	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("deploy run started", raw))
+	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("deploy run started", redactSecrets(raw)))
 }
 
 // TriggerRollback 按 Cupbearer 提供的能力检查回滚请求。
@@ -251,7 +271,7 @@ func (h *Handler) TriggerRollback(c *gin.Context) {
 		return
 	}
 
-	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("rollback run started", raw))
+	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("rollback run started", redactSecrets(raw)))
 }
 
 // GetOrchestrationReleaseChannel 透传全局发布通道常驻值与可选词表（只读）。
@@ -301,7 +321,7 @@ func (h *Handler) TriggerContainerDeploy(c *gin.Context) {
 		return
 	}
 
-	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("container trigger started", raw))
+	c.Data(http.StatusAccepted, "application/json; charset=utf-8", mustEnvelope("container trigger started", redactSecrets(raw)))
 }
 
 // gateProjectActions uses the same Cupbearer capability fields as the browser.

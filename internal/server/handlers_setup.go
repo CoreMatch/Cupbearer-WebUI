@@ -50,6 +50,18 @@ func (h *Handler) GetSetupStatus(c *gin.Context) {
 	reply := func(complete bool) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"complete": complete}})
 	}
+	replyWithOperation := func(complete bool, active *models.Operation) {
+		payload := gin.H{"complete": complete}
+		if active != nil {
+			payload["operation"] = gin.H{
+				"id":     active.ID,
+				"kind":   active.Kind,
+				"mode":   active.Mode,
+				"status": active.Status,
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": payload})
+	}
 	fail := func(err error) {
 		log.Printf("read setup status: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取或保存开荒状态"})
@@ -62,6 +74,30 @@ func (h *Handler) GetSetupStatus(c *gin.Context) {
 		reply(true)
 	}
 
+	// 新语义优先（规格 knowledge/0009 §Completion and acceptance）：
+	// 实例上只要有开荒操作记录，"完成"就只认"状态为 completed 且带分支回执"
+	// 的操作。dry-run、预览、历史上无关的部署成功、恢复中单个文件登记成功
+	// 都不构成完成。
+	operations, err := h.operationsStore().Load()
+	if err != nil {
+		fail(err)
+		return
+	}
+	if len(operations) > 0 {
+		complete := false
+		for _, operation := range operations {
+			if operationCompleted(operation) {
+				complete = true
+				break
+			}
+		}
+		replyWithOperation(complete, latestOperation(operations))
+		return
+	}
+
+	// 旧实例兼容：本实例还没有任何开荒操作记录（从未走过新流程），沿用旧
+	// 判定——marker 文件、历史成功部署、已导入项目都算完成，避免存量实例
+	// 回退到开荒向导。
 	if _, err := os.Stat(h.setupMarkerPath()); err == nil {
 		reply(true)
 		return
@@ -100,6 +136,20 @@ func (h *Handler) GetSetupStatus(c *gin.Context) {
 		}
 	}
 	reply(false)
+}
+
+// latestOperation 返回最近更新的操作（刷新后按它续跑）。
+func latestOperation(operations []models.Operation) *models.Operation {
+	if len(operations) == 0 {
+		return nil
+	}
+	latest := operations[0]
+	for _, operation := range operations[1:] {
+		if operation.UpdatedAt.After(latest.UpdatedAt) {
+			latest = operation
+		}
+	}
+	return &latest
 }
 
 func (h *Handler) recordSetupImport(raw json.RawMessage) {

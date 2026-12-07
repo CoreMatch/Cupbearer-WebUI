@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"Cupbearer-WebUI/internal/cupbearer"
@@ -22,16 +23,42 @@ type Handler struct {
 	store      *state.Store
 	sessions   *SessionStore
 	requestLog *RequestLog
+	// operations 是开荒操作（草稿/预览/分支回执）的落盘存储。为空时按
+	// state.operations_path 现取现用（见 operationsStore）。
+	operations *state.OperationsStore
+	// operationsMu 串行化开荒操作的读改写，避免并发提交互相覆盖。
+	operationsMu sync.Mutex
 }
 
-func NewHandler(cfg *models.Config, client *cupbearer.Client, store *state.Store, sessions *SessionStore, requestLog *RequestLog) *Handler {
-	return &Handler{
+// NewHandler 组装处理器。
+//
+// operations 可选：显式注入开荒操作存储；省略时按配置里的
+// state.operations_path 落盘（留空则用默认 ./data/operations.json）。
+func NewHandler(cfg *models.Config, client *cupbearer.Client, store *state.Store, sessions *SessionStore, requestLog *RequestLog, operations ...*state.OperationsStore) *Handler {
+	handler := &Handler{
 		cfg:        cfg,
 		client:     client,
 		store:      store,
 		sessions:   sessions,
 		requestLog: requestLog,
 	}
+	for _, candidate := range operations {
+		if candidate != nil {
+			handler.operations = candidate
+			break
+		}
+	}
+	return handler
+}
+
+// SetOperationsStore 注入开荒操作存储（覆盖按配置解析出的默认存储）。
+func (h *Handler) SetOperationsStore(operations *state.OperationsStore) {
+	if operations == nil {
+		return
+	}
+	h.operationsMu.Lock()
+	defer h.operationsMu.Unlock()
+	h.operations = operations
 }
 
 func (h *Handler) Healthz(c *gin.Context) {

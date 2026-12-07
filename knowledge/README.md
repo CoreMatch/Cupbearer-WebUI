@@ -33,6 +33,9 @@ self-hosting and maintenance of this service.
 | [0005](0005-configuration-shape-and-port-drift.md) | Configuration shape and port drift | `config.yaml` auto-generated with defaults (`:2771`); port unified on `:2771` (the former container `:18081` retired as a typo); two config backup files are accidentally tracked. |
 | [0006](0006-open-gaps-and-direction.md) | Open gaps and direction | Consolidated list of what is missing and which questions need author confirmation; nothing here is a commitment. |
 | [0007](0007-orchestration-proxy-contract-reconciliation.md) | Orchestration proxy contract reconciliation | The proxy follows the Cupbearer's actual `/api/v1/deploy/*` contract (`X-Deploy-Token`, run snapshots, single-project rollback), reconciled and live-verified on 2026-11-08. |
+| [0008](0008-bootstrap-wizard-loopback-session-autostart.md) | One-click bootstrap wizard, loopback session, Cupbearer-supervised form | The one-entry one-click initialization wizard, the loopback-trusted session gate, and the form layout that the Cupbearer launches and supervises. |
+| [0009](0009-armorial-first-run.md) | Armorial first-run setup | The requested behavior of the Armorial first-run flow: bare-metal and import branches, service selection, one shared settings form, per-site hosting, and the branch-specific completion receipt. |
+| [0010](0010-armorial-first-run-implementation.md) | Armorial first-run: what this panel implements | Current state against 0009: the operation ledger and branch-specific receipt, the corrected completion semantics, secret redaction, the shared settings form (four-level priority, preview, apply), service selection with SDK capability facts, and the four-source import inspector — plus the items that belong to other owners and are explicitly not implemented here. |
 
 ## Maintenance notes
 

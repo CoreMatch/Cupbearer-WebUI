@@ -26,6 +26,12 @@ type ServerConfig struct {
 	// CookieSecure 控制会话 Cookie 的 Secure 位。默认 false 兼容本机 HTTP；
 	// 面板经 HTTPS 对外暴露时必须置 true（否则 Cookie 可能经明文链路泄露）。
 	CookieSecure bool `yaml:"cookie_secure" json:"cookie_secure"`
+	// ImportRoots 是允许检视的服务器端导入根。规格要求：服务器端清单/归档的
+	// 绝对源路径必须落在配置的导入根内；留空 = 禁止服务器端来源（仅允许上传）。
+	ImportRoots []string `yaml:"import_roots" json:"import_roots"`
+	// ImportMaxBytes 是单次导入检视允许展开的最大字节数（防止超限展开）。
+	// 0 = 使用默认值 512MiB。
+	ImportMaxBytes int64 `yaml:"import_max_bytes" json:"import_max_bytes"`
 }
 
 // CupbearerConfig 描述上游 HA-Cupbearer 的连接方式。
@@ -46,6 +52,12 @@ type StateConfig struct {
 	// SessionsPath 是登录会话的落盘路径。会话服务端永不过期，落盘保证
 	// 服务重启后已登录的浏览器无需重新登录。留空 = 纯内存（重启丢会话）。
 	SessionsPath string `yaml:"sessions_path" json:"sessions_path"`
+	// OperationsPath 是开荒操作（草稿/预览/回执）的落盘路径。
+	// 规格要求刷新按服务端草稿或 run ID 续跑，故操作状态必须落盘。
+	OperationsPath string `yaml:"operations_path" json:"operations_path"`
+	// ImportStagingDir 是上传导入内容的私有暂存区。预览期只读检视，
+	// 不写库、不启动服务、不生成凭据。
+	ImportStagingDir string `yaml:"import_staging_dir" json:"import_staging_dir"`
 }
 
 func DefaultConfig() *Config {
@@ -61,13 +73,18 @@ func DefaultConfig() *Config {
 			// Secure（兼容本机 HTTP）。二者均为可配置项，见 ServerConfig。
 			TrustedProxies: nil,
 			CookieSecure:   false,
+			// 服务器端导入来源默认禁用（仅允许上传来源），需显式配置导入根。
+			ImportRoots:    nil,
+			ImportMaxBytes: 0,
 		},
 		Cupbearer: CupbearerConfig{
 			BaseURL: "http://127.0.0.1:2700",
 		},
 		State: StateConfig{
-			ProjectsPath: "./data/projects.json",
-			SessionsPath: "./data/sessions.json",
+			ProjectsPath:     "./data/projects.json",
+			SessionsPath:     "./data/sessions.json",
+			OperationsPath:   "./data/operations.json",
+			ImportStagingDir: "./data/import-staging",
 		},
 	}
 }

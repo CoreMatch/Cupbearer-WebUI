@@ -501,6 +501,18 @@ export const api = {
     }),
   bootstrapRunById: (id: string) =>
     requestEnvelope<BootstrapRun>(`/api/bootstrap/runs/${encodeURIComponent(id)}`),
+
+  // 开荒（Armorial first-run）：预览/应用设置、服务选择解析、导入检视与
+  // 操作（operation）生命周期。见 knowledge/0009-armorial-first-run.md。
+  settingsPreview: postSettingsPreview,
+  settingsApply: postSettingsApply,
+  selectionResolve: postSelectionResolve,
+  importInspect: postImportInspect,
+  importUpload: postImportUpload,
+  createOperation,
+  getOperation,
+  getOperationReceipt,
+  completeOperation,
 };
 
 export function isDeployable(entry: DeployManifestEntry): boolean {
@@ -526,4 +538,454 @@ export function managerLabel(manager: string, kind?: string): string {
   if (manager === "aapanel") return "宝塔面板管理";
   if (manager === "manual") return "人工管理";
   return `${manager} 管理`;
+}
+
+// ---------------------------------------------------------------------------
+// Armorial 开荒（first-run）——规格 knowledge/0009-armorial-first-run.md
+//
+// 类型逐字段镜像 internal/models/firstrun.go（只读参考），snake_case 与后端
+// JSON 完全一致；前端只做镜像，不臆测字段。
+// ---------------------------------------------------------------------------
+
+// 字段生效值的来源，对应规格 §One settings form 的四级优先级：
+// 操作员显式编辑 > 根实例清单显式覆盖 > 服务配置读值 > 声明的默认值；
+// 四级都没解析出可用值才是 unresolved（只有这种才需要操作员关注）。
+export type FieldSource =
+  | "operator_edit"
+  | "manifest_override"
+  | "service_config"
+  | "declared_default"
+  | "unresolved";
+
+// 站点托管归属（每个站点独立于进程主管器）。
+export type HostingOwner = "none" | "caddy" | "external" | "panel";
+
+// WebUI SDK 能力事实。必须由服务生产者的部署清单随版本声明，浏览器端
+// 绝不从名称推断（规格 §Service selection）。
+export type SDKCapability = "unknown" | "declared" | "sdk_free";
+
+// 操作种类：全新裸金属部署 / 导入既有安装。
+export type OperationKind = "baremetal" | "import";
+
+// 操作模式：导入分支下的采纳 / 恢复（裸金属分支为空串）。
+export type OperationMode = "adopt" | "restore";
+
+// 操作生命周期状态；规格要求同一操作 ID 续跑，只有分支特定的检查通过
+// 才产生完成回执。
+export type OperationStatus =
+  | "draft"
+  | "previewed"
+  | "applied"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+// 导入来源的四种显式输入（服务器端 / 上传 × 清单 / 归档）。
+export type ImportSourceKind =
+  | "server_manifest_path"
+  | "server_archive_path"
+  | "uploaded_manifest"
+  | "uploaded_archive";
+
+// 已解析字段的生效值与来源。
+export type ResolvedField = {
+  path: string;
+  label: string;
+  // Value 是生效值；secret 为真时后端只给掩码，不给明文。
+  value?: string;
+  // old_value 仅非密字段返回。
+  old_value?: string;
+  secret: boolean;
+  source: FieldSource;
+  // origin 指出来源位置（文件路径或清单条目）。
+  origin?: string;
+  // overridable 表示操作员是否可编辑该字段。
+  overridable: boolean;
+};
+
+// 预览中的一处文件变更；密字段只给 secret=true，不给明文新旧值。
+export type PlanFileChange = {
+  path: string;
+  field: string;
+  old_value?: string;
+  new_value?: string;
+  secret?: boolean;
+  // rotation 标记该变更属于凭据轮换（规格 §Rotation）。
+  rotation?: boolean;
+  // affected_clients 列出受影响的消费方身份。
+  affected_clients?: string[];
+};
+
+// 命名监听器（规格 §Ports, domains and serving the WebUI）。
+export type Listener = {
+  name: string;
+  port: number;
+  bind?: string;
+  public_hostname?: string;
+  hosting_owner: HostingOwner;
+  // static 标记静态站点（静态站有公开地址与文档根）。
+  static?: boolean;
+  document_root?: string;
+};
+
+// 服务选择模型中的一个服务。
+export type ServiceSelection = {
+  project: string;
+  version: string;
+  // required 标记该服务在依赖闭包中是必需项。
+  required: boolean;
+  // locked 表示该条目被勾选并锁定（Core 与 Armorial WebUI 在新部署与整实例恢复中锁定）。
+  locked: boolean;
+  // lock_reason 说明为何被锁定（规格要求可解释）。
+  lock_reason?: string;
+  // sdk 是声明的 SDK 身份（若有）。
+  sdk?: string;
+  sdk_capability: SDKCapability;
+  // digest 是内容摘要。
+  digest?: string;
+  // depends_on 是该服务声明的依赖项目 ID。
+  depends_on?: string[];
+  // listeners 是该服务声明的命名监听器。
+  listeners?: Listener[];
+  // data_dirs 是声明的持久目录。
+  data_dirs?: string[];
+  // external 标记外部依赖（MySQL / Redis 等）。
+  external?: boolean;
+  // external_requirement 描述外部依赖的连接或供应要求。
+  external_requirement?: string;
+};
+
+// 审查并应用前的预览结果（规格 §One settings form、§Adopt）。
+export type PreviewPlan = {
+  // revision 是预览修订号；输入或源配置变化后失效，应用请求必须带回。
+  revision: string;
+  fields: ResolvedField[];
+  changes: PlanFileChange[];
+  consumers: string[];
+  reloads: string[];
+  // blockers 为空表示可应用。
+  blockers: string[];
+  // selections 是本次生效的服务集合快照。
+  selections?: ServiceSelection[];
+};
+
+// 应用预览后的结果。
+export type ApplyResult = {
+  operation_id: string;
+  applied: boolean;
+  written_files?: string[];
+  // inventory_only 表示零变更计划：只写清单，不动运行中的进程。
+  inventory_only: boolean;
+  // pending_actions 是需要操作员手工完成的动作（如外部管理器的手工 reload）。
+  pending_actions?: string[];
+};
+
+// 导入检视出的一个服务。
+export type ImportService = {
+  // path 是清单给出的源路径（相对实例清单解析）。
+  path: string;
+  // project 是项目 ID，来自开发者清单；目录名不携带身份。
+  project: string;
+  version: string;
+  depends_on?: string[];
+  listeners?: Listener[];
+  data_dirs?: string[];
+  sdk_capability: SDKCapability;
+  sdk?: string;
+  // manifest_path 是开发者清单在源内的实际路径。
+  manifest_path?: string;
+  // config_path 是随附的服务配置文件路径（若存在）。
+  config_path?: string;
+  // hosting 是实例清单给出的托管选择。
+  hosting?: HostingOwner;
+  // install_dir 是部署目标目录。
+  install_dir?: string;
+  // public_url 是实例清单给出的公开地址。
+  public_url?: string;
+};
+
+// 导入检视出的一个备份项（MySQL 转储等）。
+export type ImportBackup = {
+  // service 是所属服务项目 ID。
+  service: string;
+  // path 是备份文件路径（相对实例清单解析）。
+  path: string;
+  // database 是声明的目标数据库名；绝不从文件名推断。
+  database?: string;
+};
+
+// 导入检视的统一清单：两种传输（服务器端 / 上传）喂同一个检视器，
+// 相同内容返回相同清单。
+export type ImportInventory = {
+  source_kind: ImportSourceKind;
+  // digest 是输入内容摘要；相同内容必须得到相同摘要。
+  digest: string;
+  manifest_version: number;
+  // kind 是清单种类（instance / service）。
+  kind: string;
+  supervisor?: string;
+  services: ImportService[];
+  backups: ImportBackup[];
+  // missing 是缺失的产物 / 备份项。
+  missing?: string[];
+  // unsupported 是不受支持的声明。
+  unsupported?: string[];
+  required_credentials?: string[];
+  // errors 是检视期拒绝原因（归档穿越、逃链、重复目标、无效清单、超限展开、校验和不符）。
+  errors?: string[];
+};
+
+// 一次导入检视的输入。
+export type ImportSource = {
+  kind: ImportSourceKind;
+  // path 用于服务器端两种来源；必须是配置导入根内的路径。
+  path?: string;
+  // upload_id 用于上传两种来源，指向暂存区条目。
+  upload_id?: string;
+};
+
+// 分支特定的完成回执（规格 §Completion and acceptance）。
+export type Receipt = {
+  operation_id: string;
+  kind: OperationKind;
+  mode: OperationMode | "";
+  // versions 记录确切选中的版本。
+  versions?: Record<string, string>;
+  service_ids?: string[];
+  // sdk_build_revision 记录 SDK 构建修订号（适用时）。
+  sdk_build_revision?: Record<string, string>;
+  // data_verified 记录已校验的数据项。
+  data_verified?: string[];
+  public_url?: string;
+  hosting_owner?: HostingOwner;
+  // homepage 是给操作员的主页（绝不能是 CB 登录页或 SDK Handler 控制端点）。
+  homepage?: string;
+  // files_ready_for_handoff 表示外部托管下"文件就绪待交接"。
+  files_ready_for_handoff?: boolean;
+  // homepage_verified 表示主页已验证。
+  homepage_verified?: boolean;
+  // degraded 记录降级项（某个服务缺席或健康降级）。
+  degraded?: string[];
+  completed_at: string;
+};
+
+// 一次开荒操作的持久化记录。
+export type Operation = {
+  id: string;
+  kind: OperationKind;
+  mode: OperationMode | "";
+  status: OperationStatus;
+  // draft 是操作员输入；不得含明文密钥。
+  draft?: Record<string, unknown>;
+  // preview_revision 是最近一次预览的修订号。
+  preview_revision?: string;
+  // inventory 是导入检视结果（导入分支）。
+  inventory?: ImportInventory;
+  // receipt 是完成回执。
+  receipt?: Receipt;
+  blockers?: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+// ---- 请求体 / 响应体辅助类型 ----
+
+// 操作员显式编辑：字段路径 → 新值。持久化时密钥类字段会被剔除。
+export type FieldEdits = Record<string, string | number | boolean | null>;
+
+// 预览 / 应用的公共输入。
+export type SettingsInput = {
+  // mode 是本次开荒分支（baremetal / adopt / restore）。
+  mode: string;
+  // root_manifest_path 是服务器侧的根实例清单路径。
+  root_manifest_path?: string;
+  // source_root 是服务器侧的导入根目录。
+  source_root?: string;
+  // selected_projects 是已勾选的服务项目 ID 集合。
+  selected_projects?: string[];
+  // edits 是操作员本次的显式编辑。
+  edits?: FieldEdits;
+};
+
+// 应用请求 = 预览输入 + 预览修订号（防止拿旧预览应用新输入）。
+export type SettingsApplyInput = SettingsInput & {
+  preview_revision?: string;
+};
+
+// 服务选择解析的输入（解析依赖闭包与外部依赖）。
+export type SelectionResolveInput = {
+  root_manifest_path?: string;
+  source_root?: string;
+  selected_projects?: string[];
+};
+
+// 服务选择解析的结果。
+export type SelectionResolveResult = {
+  selections: ServiceSelection[];
+  blockers: string[];
+};
+
+// 上传暂存结果。
+export type ImportUploadResult = {
+  upload_id: string;
+  digest: string;
+  size: number;
+};
+
+// 创建操作的请求体。
+export type CreateOperationInput = {
+  kind: OperationKind;
+  mode?: OperationMode;
+  // draft 是操作员输入；服务端持久化时不得含明文密钥。
+  draft?: Record<string, unknown>;
+};
+
+// ---------------------------------------------------------------------------
+// 开荒请求函数
+// ---------------------------------------------------------------------------
+
+// multipart 上传用的信封读取：与 requestEnvelope 同样的成功/失败语义，
+// 但绝不设置 Content-Type —— 浏览器必须自己带 multipart/form-data 边界。
+async function requestFormEnvelope<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(path, { method: "POST", body: form });
+
+  let body: {
+    success?: boolean;
+    message?: string;
+    code?: string;
+    upstream_status?: number;
+    data?: unknown;
+  };
+  try {
+    body = await response.json();
+  } catch {
+    throw new ApiError({ status: response.status, message: `响应不是合法 JSON (HTTP ${response.status})` });
+  }
+
+  if (!response.ok || body.success === false) {
+    throw new ApiError({
+      status: response.status,
+      message: body.message || `请求失败 (HTTP ${response.status})`,
+      code: body.code,
+      upstream_status: body.upstream_status,
+      data: body.data as UpstreamErrorData | undefined,
+    });
+  }
+  return body.data as T;
+}
+
+// 预览开荒设置：把当前草稿解析成"生效值 + 来源 + 将要写入的变更"，
+// 返回预览修订号。对应规格 §One settings form「预览呈现生效值及其来源、
+// 变更文件、受影响消费方与所需 reload」与 §Import, adoption and restore
+// 「预览期间不得有任何钩子、启动、数据库写入或凭据生成」。
+export async function postSettingsPreview(input: SettingsInput): Promise<PreviewPlan> {
+  const plan = await requestEnvelope<PreviewPlan>("/api/settings/preview", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return {
+    ...plan,
+    fields: plan.fields ?? [],
+    changes: plan.changes ?? [],
+    consumers: plan.consumers ?? [],
+    reloads: plan.reloads ?? [],
+    blockers: plan.blockers ?? [],
+    selections: plan.selections ?? [],
+  };
+}
+
+// 应用预览：带上预览修订号提交一次变更；后端重新校验输入后才写入。
+// 对应规格 §One settings form「向操作员展示生成的变更与唯一的应用动作」
+// 与 §Adopt「零变更计划只写清单，不动运行中的进程」。
+export async function postSettingsApply(input: SettingsApplyInput): Promise<ApplyResult> {
+  const result = await requestEnvelope<ApplyResult>("/api/settings/apply", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return {
+    ...result,
+    written_files: result.written_files ?? [],
+    pending_actions: result.pending_actions ?? [],
+  };
+}
+
+// 解析服务选择：从所选版本的清单解析依赖闭包、外部依赖与 SDK 能力事实。
+// 对应规格 §Service selection「解析每个所选服务清单版本的必需依赖闭包；
+// 未知 SDK 能力必须在应用前解决；浏览器端不得推断」。
+export async function postSelectionResolve(input: SelectionResolveInput): Promise<SelectionResolveResult> {
+  const result = await requestEnvelope<SelectionResolveResult>("/api/selection/resolve", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return {
+    selections: result.selections ?? [],
+    blockers: result.blockers ?? [],
+  };
+}
+
+// 导入检视：四种显式输入（服务器端清单路径 / 上传清单 / 服务器端归档 /
+// 上传归档）喂同一个检视器，返回同一份清单。对应规格 §Import, adoption
+// and restore「两种传输喂一个检视器，相同内容返回相同清单」。
+export async function postImportInspect(source: ImportSource): Promise<ImportInventory> {
+  const inventory = await requestEnvelope<ImportInventory>("/api/import/inspect", {
+    method: "POST",
+    body: JSON.stringify({ source }),
+  });
+  return {
+    ...inventory,
+    services: inventory.services ?? [],
+    backups: inventory.backups ?? [],
+    missing: inventory.missing ?? [],
+    unsupported: inventory.unsupported ?? [],
+    required_credentials: inventory.required_credentials ?? [],
+    errors: inventory.errors ?? [],
+  };
+}
+
+// 上传归档 / 清单到服务器暂存区，返回暂存区 ID 与内容摘要。
+// 对应规格 §Import, adoption and restore「上传的清单无法访问操作员电脑上
+// 的相邻文件」与「绑定 apply 请求到被检查过的内容」。
+export async function postImportUpload(file: File): Promise<ImportUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const result = await requestFormEnvelope<ImportUploadResult>("/api/import/upload", form);
+  return {
+    upload_id: result.upload_id,
+    digest: result.digest,
+    size: result.size ?? 0,
+  };
+}
+
+// 创建一次开荒操作（裸金属部署或导入），拿到可续跑的操作 ID。
+// 对应规格 §Entry and navigation「刷新按服务端草稿或运行 ID 续跑」
+// 与 §Completion and acceptance「同一操作 ID 续跑」。
+export async function createOperation(input: CreateOperationInput): Promise<Operation> {
+  const operation = await requestEnvelope<Operation>("/api/operations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return { ...operation, blockers: operation.blockers ?? [] };
+}
+
+// 读取操作当前状态（草稿 / 预览 / 已应用 / 已完成 / 失败）。
+// 对应规格 §Entry and navigation「刷新恢复进行中的操作」。
+export async function getOperation(id: string): Promise<Operation> {
+  const operation = await requestEnvelope<Operation>(`/api/operations/${encodeURIComponent(id)}`);
+  return { ...operation, blockers: operation.blockers ?? [] };
+}
+
+// 读取操作的完成回执（未完成时后端返回错误）。
+// 对应规格 §Completion and acceptance「完成回执记录操作、确切版本、
+// 数据校验、SDK 构建修订号、公开地址与托管归属」。
+export async function getOperationReceipt(id: string): Promise<Receipt> {
+  return requestEnvelope<Receipt>(`/api/operations/${encodeURIComponent(id)}/receipt`);
+}
+
+// 提交完成回执（回执字段即请求体），由后端校验分支特定的完成检查。
+// 对应规格 §Completion and acceptance「只有分支特定的检查通过才产生完成回执」。
+export async function completeOperation(id: string, receipt: Partial<Receipt>): Promise<Receipt> {
+  return requestEnvelope<Receipt>(`/api/operations/${encodeURIComponent(id)}/complete`, {
+    method: "POST",
+    body: JSON.stringify(receipt ?? {}),
+  });
 }

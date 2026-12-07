@@ -86,6 +86,33 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			bootstrap.GET("/runs", handler.GetBootstrapRuns)
 			bootstrap.GET("/runs/:id", handler.GetBootstrapRun)
 		}
+
+		// 开荒操作：草稿/预览/分支回执的持久化记录。
+		// 规格：刷新按服务端草稿或 run ID 续跑，故状态必须在服务端。
+		operations := api.Group("/operations")
+		{
+			operations.POST("", handler.CreateOperation)
+			operations.GET("/:id", handler.GetOperation)
+			operations.GET("/:id/receipt", handler.GetOperationReceipt)
+			operations.POST("/:id/complete", handler.CompleteOperation)
+		}
+
+		// 统一设置表单：字段四级优先级解析、预览与唯一应用动作。
+		settings := api.Group("/settings")
+		{
+			settings.POST("/preview", handler.PostSettingsPreview)
+			settings.POST("/apply", handler.PostSettingsApply)
+		}
+
+		// 服务选择：依赖闭包、锁定项与 SDK 能力事实。
+		api.POST("/selection/resolve", handler.PostSelectionResolve)
+
+		// 导入：四种来源喂同一个检视器；预览期零副作用。
+		imports := api.Group("/import")
+		{
+			imports.POST("/inspect", handler.PostImportInspect)
+			imports.POST("/upload", handler.PostImportUpload)
+		}
 	}
 
 	router.NoRoute(func(c *gin.Context) {

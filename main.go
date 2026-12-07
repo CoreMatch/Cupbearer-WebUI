@@ -24,6 +24,12 @@ func main() {
 
 	store := state.NewStore(cfg.State.ProjectsPath)
 	sessions := server.NewSessionStore(cfg.State.SessionsPath)
+	// 开荒操作（草稿/预览/分支回执）的落盘路径：留空时用默认路径。处理器按
+	// 这个路径构造存储（state.NewOperationsStore），也可以在接线路由时显式
+	// 注入同一个存储实例。
+	if cfg.State.OperationsPath == "" {
+		cfg.State.OperationsPath = "./data/operations.json"
+	}
 	router := server.NewRouter(cfg, client, store, sessions, requestLog)
 
 	log.Printf("Cupbearer WebUI listening on %s", cfg.Server.Listen)

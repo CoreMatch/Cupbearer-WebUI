@@ -3,7 +3,7 @@ import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
 import { api, ApiError, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
 import WizardView from "./WizardView";
-import DiscoverySection from "./wizard/DiscoverySection";
+import ImportView from "./ImportView";
 import { clearWizardState, loadWizardState } from "./wizard/state";
 
 // 会话门：配置了 cupbearer.token 的实例必须先登录（登录校验复用的就是
@@ -80,6 +80,7 @@ export default function App() {
   const [setupError, setSetupError] = useState<string | null>(null);
   const [view, setView] = useState<SetupView>("choose");
   const [importedCount, setImportedCount] = useState(0);
+  const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
 
   // 键盘激活语义：焦点在面板内按钮/勾选框上时，Enter/Space 显式接管激活
@@ -147,6 +148,26 @@ export default function App() {
       }
       clearWizardState();
       setSetup(result);
+      setView("services");
+    } catch (err) {
+      setSetupError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // 开荒流程走完后的收尾：只有后端确认 setup.complete 为真才走既有
+  // finishSetup（进入工作台）；还没产生分支特定回执时如实说明，不假装完成。
+  async function finishFirstRun() {
+    setSetupError(null);
+    setSetupNotice(null);
+    try {
+      const result = await api.setupStatus();
+      if (result.complete) {
+        await finishSetup();
+        return;
+      }
+      setSetupNotice(
+        "开荒流程已结束，但后端尚未登记分支特定的完成回执（回执由后端在分支检查通过后生成）。可以先进入工作台查看当前状态。",
+      );
       setView("services");
     } catch (err) {
       setSetupError(err instanceof Error ? err.message : String(err));
@@ -230,6 +251,12 @@ export default function App() {
           </Banner>
         ) : null}
 
+        {setupNotice ? (
+          <Banner tone="warn">
+            <div>{setupNotice}</div>
+          </Banner>
+        ) : null}
+
         {setup?.complete || view === "services" ? (
           <>
             {!setup?.complete ? (
@@ -254,10 +281,13 @@ export default function App() {
           <>
             <Button variant="ghost" onClick={() => setView("choose")}>返回首次设置</Button>
             {view === "deploy" ? (
-              <WizardView onComplete={() => void finishSetup()} />
+              <WizardView onComplete={() => void finishFirstRun()} />
             ) : (
               <>
-                <DiscoverySection onImported={async (count) => setImportedCount((total) => total + count)} />
+                <ImportView
+                  onImported={async (count) => setImportedCount((total) => total + count)}
+                  onContinueToWizard={() => setView("deploy")}
+                />
                 {importedCount > 0 ? (
                   <Button variant="primary" onClick={() => void finishSetup()}>进入服务列表</Button>
                 ) : null}

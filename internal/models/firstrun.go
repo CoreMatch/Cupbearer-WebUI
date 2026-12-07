@@ -1,0 +1,336 @@
+package models
+
+import "time"
+
+// 本文件定义 Armorial 开荒（first-run）流程的跨模块共享契约，
+// 对应规格 knowledge/0009-armorial-first-run.md（Product specification · 2026-12-07）。
+//
+// 命名与字段语义严格对齐规格：
+//   - 字段来源四级优先级见 FieldSource（§One settings form）；
+//   - 实例清单结构契约见 MC-Contract 的 cupbearer-instance-v1.schema.json；
+//   - 预览/回执/清单模型对应 §Completion and acceptance 与 §Import, adoption and restore。
+
+// OperationKind 区分开荒操作的两种入口。
+type OperationKind string
+
+const (
+	// OperationKindBareMetal：全新裸金属部署。
+	OperationKindBareMetal OperationKind = "baremetal"
+	// OperationKindImport：导入既有安装（采纳或恢复）。
+	OperationKindImport OperationKind = "import"
+)
+
+// OperationMode 区分导入分支下的两种动作。
+type OperationMode string
+
+const (
+	// ModeAdopt：采纳既有安装。
+	ModeAdopt OperationMode = "adopt"
+	// ModeRestore：恢复既有部署。
+	ModeRestore OperationMode = "restore"
+)
+
+// OperationStatus 是操作的生命周期状态。规格要求：同一操作 ID 续跑，
+// 只有分支特定的检查通过才产生完成回执。
+type OperationStatus string
+
+const (
+	OperationStatusDraft     OperationStatus = "draft"
+	OperationStatusPreviewed OperationStatus = "previewed"
+	OperationStatusApplied   OperationStatus = "applied"
+	OperationStatusCompleted OperationStatus = "completed"
+	OperationStatusFailed    OperationStatus = "failed"
+	OperationStatusCancelled OperationStatus = "cancelled"
+)
+
+// FieldSource 是字段生效值的来源，对应规格 §One settings form 的四级优先级：
+// 1) 操作员本次显式编辑 → 2) 根实例清单的显式部署覆盖 → 3) 服务配置读值 → 4) 声明的默认值。
+type FieldSource string
+
+const (
+	SourceOperatorEdit     FieldSource = "operator_edit"
+	SourceManifestOverride FieldSource = "manifest_override"
+	SourceServiceConfig    FieldSource = "service_config"
+	SourceDeclaredDefault  FieldSource = "declared_default"
+	// SourceUnresolved 表示四级都没解析出可用值，需要操作员关注。
+	SourceUnresolved FieldSource = "unresolved"
+)
+
+// ResolvedField 是一个已解析字段的生效值与来源。
+type ResolvedField struct {
+	// Path 是字段路径（如 server.http.port / public_url）。
+	Path string `json:"path"`
+	// Label 是界面展示名。
+	Label string `json:"label"`
+	// Value 是生效值；Secret 为真时只放掩码，不放明文。
+	Value string `json:"value,omitempty"`
+	// OldValue 是变更前的值，仅非密字段返回。
+	OldValue string `json:"old_value,omitempty"`
+	// Secret 标记该字段为凭据类字段。
+	Secret bool `json:"secret"`
+	// Source 是生效值来源。
+	Source FieldSource `json:"source"`
+	// Origin 指出来源位置（文件路径或清单条目）。
+	Origin string `json:"origin,omitempty"`
+	// Overridable 表示操作员是否可编辑该字段。
+	Overridable bool `json:"overridable"`
+}
+
+// HostingOwner 描述某个站点的托管归属。
+type HostingOwner string
+
+const (
+	HostingNone     HostingOwner = "none"
+	HostingCaddy    HostingOwner = "caddy"
+	HostingExternal HostingOwner = "external"
+	HostingPanel    HostingOwner = "panel"
+)
+
+// Listener 是一个命名监听器，对应规格 §Ports, domains and serving the WebUI。
+type Listener struct {
+	Name string `json:"name"`
+	Port int    `json:"port"`
+	// Bind 是绑定地址。
+	Bind string `json:"bind,omitempty"`
+	// PublicHostname 是可选的公开主机名。
+	PublicHostname string `json:"public_hostname,omitempty"`
+	// HostingOwner 是托管归属。
+	HostingOwner HostingOwner `json:"hosting_owner"`
+	// Static 标记静态站点（静态站有公开地址与文档根）。
+	Static bool `json:"static,omitempty"`
+	// DocumentRoot 是静态站点的文档根。
+	DocumentRoot string `json:"document_root,omitempty"`
+}
+
+// SDKCapability 描述服务的 WebUI SDK 能力事实。
+// 规格要求浏览器端绝不从名称推断，必须由服务生产者的部署清单随版本发布；
+// 能力未知时必须在应用前解决。
+type SDKCapability string
+
+const (
+	// SDKCapabilityUnknown：清单未声明能力信息（可能是 legacy 条目）。
+	SDKCapabilityUnknown SDKCapability = "unknown"
+	// SDKCapabilityDeclared：清单声明了 SDK 身份。
+	SDKCapabilityDeclared SDKCapability = "declared"
+	// SDKCapabilityFree：清单明确声明为已验证的 SDK-free 发布。
+	SDKCapabilityFree SDKCapability = "sdk_free"
+)
+
+// ServiceSelection 是服务选择模型中的一个服务。
+type ServiceSelection struct {
+	Project string `json:"project"`
+	Version string `json:"version"`
+	// Required 标记该服务是依赖闭包中的必需项。
+	Required bool `json:"required"`
+	// Locked 表示该条目被勾选并锁定（Core 与 Armorial WebUI 在新部署与整实例恢复中锁定）。
+	Locked bool `json:"locked"`
+	// LockReason 说明为何被锁定。
+	LockReason string `json:"lock_reason,omitempty"`
+	// SDK 是声明的 SDK 身份（若有）。
+	SDK string `json:"sdk,omitempty"`
+	// SDKCapability 是能力事实。
+	SDKCapability SDKCapability `json:"sdk_capability"`
+	// Digest 是内容摘要。
+	Digest string `json:"digest,omitempty"`
+	// DependsOn 是该服务声明的依赖项目 ID。
+	DependsOn []string `json:"depends_on,omitempty"`
+	// Listeners 是该服务声明的命名监听器。
+	Listeners []Listener `json:"listeners,omitempty"`
+	// DataDirs 是声明的持久目录。
+	DataDirs []string `json:"data_dirs,omitempty"`
+	// External 标记外部依赖（MySQL/Redis 等），需要单独说明连接或供应要求。
+	External bool `json:"external,omitempty"`
+	// ExternalRequirement 描述外部依赖的连接或供应要求。
+	ExternalRequirement string `json:"external_requirement,omitempty"`
+}
+
+// PlanFileChange 是预览中的一处文件变更。
+type PlanFileChange struct {
+	// Path 是将被写入的配置文件路径。
+	Path string `json:"path"`
+	// Field 是字段路径。
+	Field string `json:"field"`
+	// OldValue / NewValue 仅对非密字段给出；密字段只给 Secret=true。
+	OldValue string `json:"old_value,omitempty"`
+	NewValue string `json:"new_value,omitempty"`
+	Secret   bool   `json:"secret,omitempty"`
+	// Rotation 标记该变更属于凭据轮换（规格 §Rotation）。
+	Rotation bool `json:"rotation,omitempty"`
+	// AffectedClients 列出受影响的消费方身份（轮换场景）。
+	AffectedClients []string `json:"affected_clients,omitempty"`
+}
+
+// PreviewPlan 是审查并应用前的预览结果，对应规格 §One settings form 与 §Adopt。
+type PreviewPlan struct {
+	// Revision 是预览修订号；输入或源配置变化后失效，应用请求必须带上它。
+	Revision string `json:"revision"`
+	// Fields 是逐字段的生效值与来源。
+	Fields []ResolvedField `json:"fields"`
+	// Changes 是将要写入的文件变更。
+	Changes []PlanFileChange `json:"changes"`
+	// Consumers 是受影响消费方。
+	Consumers []string `json:"consumers"`
+	// Reloads 是需要 reload/restart 的组件。
+	Reloads []string `json:"reloads"`
+	// Blockers 是阻断应用的问题（空切片表示可应用）。
+	Blockers []string `json:"blockers"`
+	// Selections 是本次生效的服务集合快照。
+	Selections []ServiceSelection `json:"selections,omitempty"`
+}
+
+// ApplyResult 是应用预览后的结果。
+type ApplyResult struct {
+	OperationID string `json:"operation_id"`
+	// Applied 表示是否真正写入了变更。
+	Applied bool `json:"applied"`
+	// WrittenFiles 是被写入的文件列表。
+	WrittenFiles []string `json:"written_files,omitempty"`
+	// InventoryOnly 表示这是零变更计划：只写清单，不动运行进程。
+	InventoryOnly bool `json:"inventory_only"`
+	// PendingActions 是需要操作员手动完成的动作（如外部管理器的手工 reload）。
+	PendingActions []string `json:"pending_actions,omitempty"`
+}
+
+// ImportSourceKind 是导入来源的四种显式输入。
+type ImportSourceKind string
+
+const (
+	// SourceServerManifest：服务器端清单路径。
+	SourceServerManifest ImportSourceKind = "server_manifest_path"
+	// SourceServerArchive：服务器端归档路径。
+	SourceServerArchive ImportSourceKind = "server_archive_path"
+	// SourceUploadedManifest：上传的清单。
+	SourceUploadedManifest ImportSourceKind = "uploaded_manifest"
+	// SourceUploadedArchive：上传的归档。
+	SourceUploadedArchive ImportSourceKind = "uploaded_archive"
+)
+
+// ImportSource 描述一次导入检视的输入。
+type ImportSource struct {
+	Kind ImportSourceKind `json:"kind"`
+	// Path 用于服务器端两种来源；必须是配置导入根内的路径。
+	Path string `json:"path,omitempty"`
+	// UploadID 用于上传两种来源，指向暂存区条目。
+	UploadID string `json:"upload_id,omitempty"`
+}
+
+// ImportService 是导入检视出的一个服务。
+type ImportService struct {
+	// Path 是清单中给出的源路径（相对实例清单解析）。
+	Path string `json:"path"`
+	// Project 是项目 ID，来自开发者清单；目录名不携带身份。
+	Project string `json:"project"`
+	// Version 是服务版本。
+	Version string `json:"version"`
+	// DependsOn 是声明的依赖项目 ID。
+	DependsOn []string `json:"depends_on,omitempty"`
+	// Listeners 是声明的命名监听器。
+	Listeners []Listener `json:"listeners,omitempty"`
+	// DataDirs 是声明的持久目录。
+	DataDirs []string `json:"data_dirs,omitempty"`
+	// SDKCapability 是 SDK 能力事实。
+	SDKCapability SDKCapability `json:"sdk_capability"`
+	// SDK 是声明的 SDK 身份。
+	SDK string `json:"sdk,omitempty"`
+	// ManifestPath 是开发者清单在源内的实际路径。
+	ManifestPath string `json:"manifest_path,omitempty"`
+	// ConfigPath 是随附的服务配置文件路径（若存在）。
+	ConfigPath string `json:"config_path,omitempty"`
+	// Hosting 是实例清单给出的托管选择。
+	Hosting HostingOwner `json:"hosting,omitempty"`
+	// InstallDir 是部署目标目录。
+	InstallDir string `json:"install_dir,omitempty"`
+	// PublicURL 是实例清单给出的公开地址。
+	PublicURL string `json:"public_url,omitempty"`
+}
+
+// ImportBackup 是导入检视出的一个备份项。
+type ImportBackup struct {
+	// Service 是所属服务项目 ID。
+	Service string `json:"service"`
+	// Path 是备份文件路径（相对实例清单解析）。
+	Path string `json:"path"`
+	// Database 是声明的目标数据库名；绝不从文件名推断。
+	Database string `json:"database,omitempty"`
+}
+
+// ImportInventory 是导入检视的统一清单。规格要求：两种传输（服务器端/上传）
+// 喂同一个检视器，相同内容返回相同清单。
+type ImportInventory struct {
+	// SourceKind 是本次检视的来源类型。
+	SourceKind ImportSourceKind `json:"source_kind"`
+	// Digest 是输入内容的摘要，相同内容必须得到相同摘要。
+	Digest string `json:"digest"`
+	// ManifestVersion 是实例清单版本。
+	ManifestVersion int `json:"manifest_version"`
+	// Kind 是清单种类（instance / service）。
+	Kind string `json:"kind"`
+	// Supervisor 是清单声明的主管器。
+	Supervisor string `json:"supervisor,omitempty"`
+	// Services 是检视出的服务。
+	Services []ImportService `json:"services"`
+	// Backups 是检视出的备份项。
+	Backups []ImportBackup `json:"backups"`
+	// Missing 是缺失的产物/备份项。
+	Missing []string `json:"missing,omitempty"`
+	// Unsupported 是不受支持的声明。
+	Unsupported []string `json:"unsupported,omitempty"`
+	// RequiredCredentials 是所需凭据。
+	RequiredCredentials []string `json:"required_credentials,omitempty"`
+	// Errors 是检视期拒绝原因（归档穿越、逃链、重复目标、无效清单、超限展开、校验和不符）。
+	Errors []string `json:"errors,omitempty"`
+}
+
+// Receipt 是分支特定的完成回执，对应规格 §Completion and acceptance。
+type Receipt struct {
+	// OperationID 是产生该回执的操作。
+	OperationID string `json:"operation_id"`
+	// Kind / Mode 标明回执属于哪个分支。
+	Kind OperationKind `json:"kind"`
+	Mode OperationMode `json:"mode"`
+	// Versions 记录确切选中的版本。
+	Versions map[string]string `json:"versions,omitempty"`
+	// ServiceIDs 记录选中的服务 ID。
+	ServiceIDs []string `json:"service_ids,omitempty"`
+	// SDKBuildRevision 记录 SDK 构建修订号（适用时）。
+	SDKBuildRevision map[string]string `json:"sdk_build_revision,omitempty"`
+	// DataVerified 记录已校验的数据项。
+	DataVerified []string `json:"data_verified,omitempty"`
+	// PublicURL 是公开地址。
+	PublicURL string `json:"public_url,omitempty"`
+	// HostingOwner 是托管归属。
+	HostingOwner HostingOwner `json:"hosting_owner,omitempty"`
+	// Homepage 是给操作员的主页（绝不能是 CB 登录页或 SDK Handler 控制端点）。
+	Homepage string `json:"homepage,omitempty"`
+	// FilesReadyForHandoff 表示外部托管下"文件就绪待交接"。
+	FilesReadyForHandoff bool `json:"files_ready_for_handoff,omitempty"`
+	// HomepageVerified 表示主页已验证。
+	HomepageVerified bool `json:"homepage_verified,omitempty"`
+	// Degraded 记录降级项（如某个服务缺席或健康降级）。
+	Degraded []string `json:"degraded,omitempty"`
+	// CompletedAt 是完成时间。
+	CompletedAt time.Time `json:"completed_at"`
+}
+
+// Operation 是一次开荒操作的持久化记录。
+type Operation struct {
+	ID string `json:"id"`
+	// Kind / Mode 标明分支。
+	Kind OperationKind `json:"kind"`
+	Mode OperationMode `json:"mode"`
+	// Status 是生命周期状态。
+	Status OperationStatus `json:"status"`
+	// Draft 是操作员输入（草稿）；不得含明文密钥。
+	Draft map[string]any `json:"draft,omitempty"`
+	// PreviewRevision 是最近一次预览的修订号。
+	PreviewRevision string `json:"preview_revision,omitempty"`
+	// Inventory 是导入检视结果（导入分支）。
+	Inventory *ImportInventory `json:"inventory,omitempty"`
+	// Receipt 是完成回执。
+	Receipt *Receipt `json:"receipt,omitempty"`
+	// Blockers 记录阻断项。
+	Blockers []string `json:"blockers,omitempty"`
+	// CreatedAt / UpdatedAt 是时间戳。
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
