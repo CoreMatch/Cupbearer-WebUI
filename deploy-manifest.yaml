@@ -73,12 +73,12 @@ baremetal:
     manager: aapanel
     # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板项目名沿用
     # project=cupbearer-webui，project_exe 必须指向
-    # <root>/current/cupbearer-webui（现为扁平路径
-    # /www/wwwroot/cupbearer-webui/cupbearer-webui，2026-12-07 自 hasmv 迁移）。
+    # <root>/current/cupbearer-webui（生产布局 releases/<版本>/ + current
+    # 软链，2026-12-07 自 hasmv 迁移）。
     panel: {}
   install:
-    # 二进制在位路径 /www/wwwroot/cupbearer-webui/cupbearer-webui
-    #（2026-12-07 改名迁移，原 /www/wwwroot/hasmv/hasmv）。
+    # 二进制在位路径 /www/wwwroot/cupbearer-webui/current/cupbearer-webui
+    #（releases/<版本>/ + current 软链；2026-12-07 改名迁移，原 /www/wwwroot/hasmv）。
     root: /www/wwwroot/cupbearer-webui
     binary_name: cupbearer-webui
   artifact:
