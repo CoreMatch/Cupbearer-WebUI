@@ -208,8 +208,10 @@ in `docs/api/error-codes.md` (`invalid_operation_request`,
 `import_source_rejected`, `import_root_not_configured`,
 `import_upload_too_large`, `import_upload_empty`, `import_upload_failed`).
 
-**This registration is prepared but not pushed.** The contract change lives in
-a local MC-Contract checkout; publishing it is a separate, explicit step.
+**This registration is published.** Both repositories were pushed to
+`CoreMatch` on the `main` branch: this repository at `8569ca7`
+("feat: implement armorial first-run setup spec") and MC-Contract at `895f3ae`
+("docs(api): register cupbearer-webui first-run endpoints").
 
 ## Verification
 
