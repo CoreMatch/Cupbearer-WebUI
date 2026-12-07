@@ -9,7 +9,7 @@ After authentication, CB reads the instance setup status from the server. A new 
 | User choice | Next screen | Completion evidence |
 |---|---|---|
 | Fresh deployment → bare metal | Supervisor → services → credentials → network and hosting → review and apply | Selected deployment healthy, expected frontend available or explicitly handed off |
-| Fresh deployment → containers | Container entry, with a way back | The new container workflow is deferred. The existing advanced Compose operation remains accessible. |
+| Fresh deployment → containers | Compose environment → shared service and settings forms → review stack → apply | Selected containers healthy, persistent volumes bound, frontend verified or handed off. See the proposed container screens below. |
 | Import | Source → preview → adopt or restore | The operator sees the inventory and the exact effects before deciding |
 | Adopt a single service | Read the running installation’s manifest and config → review prefilled settings, optionally edit → confirm | Independent receipt for the registered service, including any degraded health. Core and WebUI may be absent. |
 | Restore a deployment | Resolve services, backup contents, credentials, destinations, conflicts, and hosting → review and apply | Restored data verified and the Core + WebUI deployment passes completion checks |
@@ -125,7 +125,7 @@ Treat preview inputs as data. Inspect within configured import roots or private 
 
 ## Completion and acceptance
 
-A completion receipt records the operation, exact selected versions, data verification, SDK build revision when applicable, public URL and hosting owner. With external hosting, distinguish “files ready for handoff” from “homepage verified”. Give the operator the configured Armorial **homepage**, never the CB login or SDK Handler control endpoint. The secondary destination is **开荒后设置**. Reserve the entry and return navigation. Its settings are a later design.
+A completion receipt records the operation, exact selected versions, data verification, SDK build revision when applicable, public URL and hosting owner. With external hosting, distinguish “files ready for handoff” from “homepage verified”. Give the operator the configured Armorial **homepage**, never the CB login or SDK Handler control endpoint. The secondary destination is **开荒后设置**. Open the instance settings described below. Returning to the workbench preserves the receipt and outstanding actions.
 
 | Scenario | Observable result |
 |---|---|
@@ -144,6 +144,54 @@ A completion receipt records the operation, exact selected versions, data verifi
 | Restore over existing data | Default blocks replacement. Explicit replacement produces a verified rollback point. Simulated interruption resumes or restores the previous data and files. |
 | Mixed Caddy and BaoTa static hosting | Only opted-in routes are applied. BaoTa receives the real WebUI document root. Both sites use configured addresses. |
 | Restart, double-submit, dry run or failed health check | Same operation ID resumes. No duplicate password, service start or restore. Only the successful branch-specific checks create a completion receipt. |
+
+## Adoption gaps and external handoffs
+
+When adopting an SDK provider whose handler is absent, **确认接管** registers the observed installation. The receipt shows **已接管 · 缺少 SDK Handler**, the affected service and the unavailable frontend contribution. **补齐部署** opens a separate deployment draft preselected with the missing component and its required dependencies. Closing the receipt leaves the service registered. Fresh deployment and whole-instance restore must satisfy the selected dependency closure before workload completion. Apply the same distinction to a missing required backend dependency. Offer Caddy installation only for sites explicitly assigned to CB.
+
+For an external static site, show two independently timestamped results: **静态文件已发布** (published root and build revision) and **首页待验证 / 首页已验证** (configured public URL). Provide **复制网站根目录**, **访问 Armorial 首页** when an address exists, and **重新验证首页**. Check the expected frontend revision or matching asset at that URL. A panel welcome page returning HTTP 200 leaves verification pending. Show the failed check and time. Retrying this check performs only the public-site check. A single-service adoption with no frontend links to its service details.
+
+For a rotation with known external consumers, the proposed default is to allow the operator to proceed after explicitly acknowledging the named consumers and the expected interruption in the rotation preview. Each has its own **等待外部更新** action. CB verifies managed consumers automatically. An external consumer offers **验证连接** if a probe is available, otherwise **记录人工确认** with actor and time. Distinguish manual attestation from a successful probe. Leave overall verification pending until all listed consumers have an outcome. Cancellation before apply preserves the issuer and all client configs.
+
+## Import and execution screens
+
+| Screen | Controls and feedback |
+|---|---|
+| **选择导入来源** | Choose **服务器上的文件** or **从电脑上传**. Both accept a manifest or an archive. For a host path offer **检查文件**. For an upload show filename, transferred bytes, cancel and retry. After inspection show the recognized format. A standalone manifest that references unavailable siblings identifies their exact paths and offers **改用压缩包**. |
+| **核对服务** | Each row shows the source directory, resolved project and version, config availability and any declared database dump. Expand a row for evidence. Show duplicate or missing manifests against the actual paths. After inspection offer **接管已有服务** and **恢复到目标环境**, with their target and write effects. |
+| **部署设置** | Prefilled service rows expand into the common editor. Mark explicit changes with the inherited value and **恢复原值**. Keep secrets masked. Unchanged rows stay collapsed. An inline validation error links to the service and field. Returning from preview preserves edits. |
+| **确认变更** | Group the diff by affected service and shared resource. Surface replacements, rotations, external handoffs, required reloads and rollback destinations before the apply button. Zero-change adoption uses **确认接管**. Restore uses **确认恢复**. A stale source offers **重新比较** and preserves compatible edits. |
+| **执行记录** | Each row names the resource, action, status, time and result. Distinguish waiting for operator action, running, completed, failed and recovered. Opening the run from another browser shows the same checkpoints. **重试失败步骤** resumes the run; **查看回滚点** shows the affected targets and recovery state. |
+
+Acceptance example: the MySQL import completes, then the SDK build fails and the browser closes. On reopen show **数据库已恢复** with the target database and backup identity, and **SDK 构建失败** with its cause. Retrying builds and verifies the frontend using the staged credentials. The database import count and the pre-replacement rollback point remain unchanged. If a completed step's inputs changed, preview the affected downstream steps before running them again.
+
+## Container setup screens — proposed first version
+
+Use single-host Docker Compose as the initial design. Share service selection, SDK rules, credential editing, per-site hosting and receipts with bare-metal setup. After **开荒部署 → 容器编排**, replace the supervisor screen with **容器环境**.
+
+| Screen | Operator experience and transition |
+|---|---|
+| **容器环境** | Show the target CB host, Docker daemon connectivity, Compose availability and project name. Prefill the project name. **重新检测** retries probes. If the project name already exists, identify its containers and volumes, then offer another name or the import flow. A missing runtime gives the failing prerequisite and leaves the draft intact. |
+| **服务与镜像** | Show chosen service, reason for inclusion, architecture and resolved image reference from the parent-supplied release metadata. Expand to inspect the digest. A missing compatible image or Compose service mapping blocks that row and links back to version or parent selection. The base static WebUI has an artifact and hosting destination even when SDK Handler is absent. |
+| **网络与存储** | Show the container listener separately from its host bind address and published port. Display the internal service address used by peers. For each persistent mount show owning service, container path and existing or new host directory/named volume. Reuse the backup conflict review for populated restore targets. For external hosting of SDK output, show a path readable by the host web server and validate the mount before apply. |
+| **确认容器编排** | Show the exact service set, images, port publications, volumes to create or reuse, and external MySQL/Redis connections. Expanding a service shows its effective configuration with secret references. Applying starts only the reviewed set and its required dependencies. Opening the preview performs no pulls or starts. |
+| **运行与交付** | Show pull, create or reuse, startup, service health, SDK publication and homepage handoff as applicable. A started container remains in the health step until its declared check passes. Retrying a failed pull reuses verified images and preserves existing volumes. |
+
+The existing Cupbearer container trigger operates on a Compose stack. The selective wizard needs backend support for the reviewed service set and mounts before enabling **应用编排**. Acceptance: choosing Core, WebUI and a single SDK provider includes its handler, omits unrelated optional services, and preserves a pre-existing volume across a failed pull and retry.
+
+## Post-setup settings — proposed first version
+
+**开荒后设置** is reachable from the completion receipt and the instance workbench. Open the current instance, with its service inventory and any pending handoffs. Returning later reloads effective server state. Opening the page performs reads only.
+
+| Section | What the operator sees and can do |
+|---|---|
+| **待处理事项** | Show actionable items from this instance: missing SDK Handler, external homepage awaiting verification, external credential consumer, or interrupted run. Each row opens the precise remedy or original run. Hide this section when empty. |
+| **服务与依赖** | List installed version, manager, health, declared SDK and missing dependencies per service. **补齐部署** opens a scoped plan. Refresh the dependency result after the plan succeeds. |
+| **访问与托管** | List each public address, listener or static root, hosting owner, revision and last verification. **编辑** reuses the setup editor. For an external site, **复制根目录** and **重新验证** are available independently of editing. |
+| **凭据与授权** | List client or database account, scopes where applicable, assigned services and last verification. **轮换** opens the issuer/consumer preview. A failed verification links to the affected consumer's run step. |
+| **运行与恢复** | Show recent runs and rollback points for this instance. Reopen an interrupted run at its last checkpoint. Selecting a rollback point previews the target databases, directories and services before a separate restore confirmation. |
+
+An edit starts an instance-scoped draft. **取消** discards that draft. **预览变更** shows the same diff used during first run. On success return to the originating section with updated values and a link to the receipt. If server state changed during editing, show the conflicting fields and offer to recompute the preview. A user returning solely to verify a BaoTa site can finish that task without reopening setup.
 
 ## Implementation boundaries
 
