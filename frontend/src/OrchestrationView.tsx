@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DeployVersionPicker from "./DeployVersionPicker";
+import DiscoverySection from "./wizard/DiscoverySection";
 import {
   Badge,
   Banner,
@@ -14,7 +15,6 @@ import {
   Input,
   Panel,
   Spinner,
-  Stat,
   Table,
   Td,
   Th,
@@ -81,6 +81,7 @@ const OUTCOME_LABELS: Record<string, string> = {
   pending: "等待中",
   "up-to-date": "已是最新",
   deployed: "已部署",
+  triggered: "容器栈已启动",
   "rolled-back": "已回滚",
   reachable: "依赖可达",
   failed: "失败",
@@ -140,7 +141,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   ci: "CI",
 };
 
-function ReleaseChannelPanel() {
+function ReleaseChannelPanel({ canOperate }: { canOperate: boolean }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [available, setAvailable] = useState<string[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
@@ -166,7 +167,7 @@ function ReleaseChannelPanel() {
   }, [load]);
 
   async function save() {
-    if (!choice) {
+    if (!choice || !canOperate) {
       return;
     }
     setBusy(true);
@@ -209,7 +210,7 @@ function ReleaseChannelPanel() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <Button variant="primary" onClick={() => void save()} disabled={busy || !choice || choice === current}>
+            <Button variant="primary" onClick={() => void save()} disabled={!canOperate || busy || !choice || choice === current}>
               {busy ? "保存中…" : "保存通道（全部项目）"}
             </Button>
             {savedNotice ? <span className="text-sm text-ok">{savedNotice}</span> : null}
@@ -308,7 +309,24 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
   return <ErrorState message={message} onRetry={onRetry} retryLabel="重试" />;
 }
 
-export default function OrchestrationView() {
+const WORKBENCH_TABS = [
+  ["services", "服务"],
+  ["runs", "运行记录"],
+  ["diagnostics", "诊断"],
+  ["settings", "设置"],
+] as const;
+
+type WorkbenchTab = typeof WORKBENCH_TABS[number][0];
+
+function runTypeLabel(type: string) {
+  if (type === "rollback") return "回滚";
+  if (type === "container-trigger") return "容器栈部署";
+  return "部署";
+}
+
+export default function OrchestrationView({ canOperate }: { canOperate: boolean }) {
+  const [tab, setTab] = useState<WorkbenchTab>("services");
+  const [importOpen, setImportOpen] = useState(false);
   const [manifests, setManifests] = useState<DeployManifests | null>(null);
   const [manifestsError, setManifestsError] = useState<string | null>(null);
   const [validation, setValidation] = useState<DeployValidation | null>(null);
@@ -317,13 +335,17 @@ export default function OrchestrationView() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [runsError, setRunsError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [runsLoading, setRunsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<Run | null>(null);
   const [runDetailError, setRunDetailError] = useState<string | null>(null);
+  const runDetailRequest = useRef(0);
 
-  const [deployOpen, setDeployOpen] = useState(false);
+  const [deployMode, setDeployMode] = useState<"baremetal" | "container" | null>(null);
+  const [deployScope, setDeployScope] = useState<"selected" | "all" | null>(null);
+  const [deployChannel, setDeployChannel] = useState<string | null>(null);
   const [deploySelection, setDeploySelection] = useState<string[]>([]);
   const [targetVersions, setTargetVersions] = useState<Record<string, string>>({});
   const [deployDryRun, setDeployDryRun] = useState(false);
@@ -335,7 +357,6 @@ export default function OrchestrationView() {
 
   const [triggerBusy, setTriggerBusy] = useState(false);
   const [triggerFailure, setTriggerFailure] = useState<ApiFailure | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadManifests = useCallback(async () => {
     setManifestsError(null);
@@ -369,37 +390,56 @@ export default function OrchestrationView() {
 
   const loadRuns = useCallback(async () => {
     setRunsError(null);
+    setRunsLoading(true);
     try {
       const list = await api.orchestrationRuns();
       setRuns(list.runs ?? []);
     } catch (err) {
       setRuns([]);
       setRunsError(failureMessage(err));
+    } finally {
+      setRunsLoading(false);
     }
   }, []);
 
   const loadRunDetail = useCallback(async (id: string) => {
+    const request = ++runDetailRequest.current;
     setRunDetailError(null);
     try {
       const run = await api.orchestrationRun(id);
+      if (request !== runDetailRequest.current) return null;
       setRunDetail(run);
       return run;
     } catch (err) {
+      if (request !== runDetailRequest.current) return null;
       setRunDetail(null);
       setRunDetailError(failureMessage(err));
       return null;
     }
   }, []);
 
-  const refreshAll = useCallback(async () => {
-    setLoading(true);
-    await Promise.all([loadManifests(), loadValidation(), loadStatus(), loadRuns()]);
-    setLoading(false);
-  }, [loadManifests, loadValidation, loadStatus, loadRuns]);
+  const refreshServices = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([loadManifests(), loadValidation(), loadStatus()]);
+    setRefreshing(false);
+  }, [loadManifests, loadValidation, loadStatus]);
 
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    if (tab === "services") void refreshServices();
+  }, [tab, refreshServices]);
+
+  useEffect(() => {
+    if (tab === "runs") void loadRuns();
+  }, [tab, loadRuns]);
+
+  useEffect(() => {
+    if (deployMode !== "baremetal") return;
+    let current = true;
+    api.releaseChannelGet()
+      .then(({ channel }) => { if (current) setDeployChannel(CHANNEL_LABELS[channel] ?? channel); })
+      .catch(() => { if (current) setDeployChannel("暂无法读取"); });
+    return () => { current = false; };
+  }, [deployMode]);
 
   // 运行中的被选中运行：每 2 秒轮询逐项进度，直到终态。
   useEffect(() => {
@@ -425,6 +465,7 @@ export default function OrchestrationView() {
 
   const managers = status ? processManagers(status) : [];
   const unreachableManagers = managers.filter((manager) => !manager.reachable);
+  const hasContainerServices = status?.projects?.some((project) => project.manager === "container") ?? false;
 
   const statusByProject = useMemo(() => {
     const map = new Map<string, DeployProjectStatus>();
@@ -450,13 +491,15 @@ export default function OrchestrationView() {
     );
   }
 
-  function openDeployDialog() {
+  function openDeployDialog(mode: "baremetal" | "container") {
     setTriggerFailure(null);
     setDeploySelection([]);
     setTargetVersions({});
     setDeployDryRun(false);
     setDeployAutoRollback(true);
-    setDeployOpen(true);
+    setDeployScope(null);
+    setDeployChannel(null);
+    setDeployMode(mode);
   }
 
   function openRollbackDialog(project: string) {
@@ -466,28 +509,38 @@ export default function OrchestrationView() {
     setRollbackCascade(false);
   }
 
+  function showRun(run: Run) {
+    runDetailRequest.current += 1;
+    setRunDetailError(null);
+    setRunDetail(run);
+    setSelectedRunId(run.id);
+    if (tab === "runs") void loadRuns();
+    setTab("runs");
+    if (run.state !== "running") void loadStatus();
+  }
+
+  const selectedDeployProjects = deployableProjects.filter((entry) => deploySelection.includes(entry.project));
+  const deployProjects = deployScope === "all" ? deployableProjects : deployScope === "selected" ? selectedDeployProjects : [];
+  const deployCount = deployProjects.length;
+  const usesGrail = deployProjects.some((entry) => entry.artifact_source === "grail");
+
   async function submitDeploy() {
+    if (triggerBusy || !canOperate || !deployMode || (deployMode === "baremetal" && deployCount === 0)) return;
     setTriggerBusy(true);
     setTriggerFailure(null);
-    setNotice(null);
     try {
-      const run = await api.triggerDeploy({
-        projects: deploySelection.length > 0 ? deploySelection : undefined,
-        target_versions: Object.fromEntries(
-          deploySelection.filter((project) => targetVersions[project]).map((project) => [project, targetVersions[project]])
-        ),
-        dry_run: deployDryRun || undefined,
-        auto_rollback_on_fail: deployAutoRollback,
-      });
-      setDeployOpen(false);
-      setNotice(
-        run.options.dry_run
-          ? `演练运行已开始（dry-run，不落盘不重启）：${run.id}`
-          : `部署运行已开始：${run.id}`
-      );
-      setSelectedRunId(run.id);
-      setRunDetail(run);
-      await loadRuns();
+      const run = deployMode === "container"
+        ? await api.triggerContainerDeploy()
+        : await api.triggerDeploy({
+            projects: deployProjects.map(({ project }) => project),
+            target_versions: deployScope === "selected" ? Object.fromEntries(
+              selectedDeployProjects.filter(({ project }) => targetVersions[project]).map(({ project }) => [project, targetVersions[project]])
+            ) : undefined,
+            dry_run: deployDryRun || undefined,
+            auto_rollback_on_fail: deployAutoRollback,
+          });
+      setDeployMode(null);
+      showRun(run);
     } catch (err) {
       if (err instanceof ApiError) {
         setTriggerFailure(err.failure);
@@ -500,12 +553,11 @@ export default function OrchestrationView() {
   }
 
   async function submitRollback() {
-    if (!rollbackProject) {
+    if (triggerBusy || !canOperate || !rollbackProject) {
       return;
     }
     setTriggerBusy(true);
     setTriggerFailure(null);
-    setNotice(null);
     try {
       const run = await api.triggerRollback({
         project: rollbackProject,
@@ -513,10 +565,7 @@ export default function OrchestrationView() {
         cascade: rollbackCascade,
       });
       setRollbackProject(null);
-      setNotice(`回滚运行已开始：${run.id}`);
-      setSelectedRunId(run.id);
-      setRunDetail(run);
-      await loadRuns();
+      showRun(run);
     } catch (err) {
       if (err instanceof ApiError) {
         setTriggerFailure(err.failure);
@@ -552,7 +601,7 @@ export default function OrchestrationView() {
   return (
     <div className="space-y-6">
       {/* 触发失败的分项原因（校验失败 / 前置检查阻断 / manager 闸门拒绝） */}
-      {triggerFailure ? (
+      {triggerFailure && !deployMode && !rollbackProject ? (
         <Banner tone="danger">
           <div>
             <div className="font-semibold">
@@ -567,286 +616,238 @@ export default function OrchestrationView() {
         </Banner>
       ) : null}
 
-      {notice ? (
-        <Banner tone="ok">
-          <div>{notice}</div>
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-            关闭
+      <nav className="flex flex-wrap gap-2 border-b border-edge pb-3" aria-label="工作台">
+        {WORKBENCH_TABS.map(([key, label]) => (
+          <Button key={key} size="sm" variant={tab === key ? "primary" : "ghost"}
+            aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
+            {label}
           </Button>
-        </Banner>
+        ))}
+      </nav>
+
+      {tab === "settings" ? (
+        <>
+          <ReleaseChannelPanel canOperate={canOperate} />
+          {canOperate && !hasContainerServices ? (
+            <Button variant="outline" onClick={() => openDeployDialog("container")}>部署容器栈</Button>
+          ) : null}
+        </>
       ) : null}
-
-      {/* 总览 */}
-      <Panel className="px-8 py-6">
-        <div className="flex flex-wrap items-center justify-between gap-6">
-          <div className="grid grid-cols-2 gap-x-12 gap-y-4 sm:grid-cols-4">
-            <Stat label="项目总数" value={manifests ? manifests.count : "—"} size="hero" />
-            <Stat label="可部署项目" value={manifests ? deployableProjects.length : "—"} tone="accent" size="hero" />
-            <Stat
-              label="Manifest 校验"
-              value={validation ? (validation.ok ? "通过" : `${validation.errors.length} 项错误`) : "—"}
-              tone={validation ? (validation.ok ? "ok" : "danger") : "default"}
-              size="hero"
-            />
-            {managers.length > 0 ? managers.map(({ manager, reachable }) => (
-              <Stat
-                key={manager}
-                label={`守护进程（${processManagerLabel(manager)}）`}
-                value={reachable ? "可达" : "不可达"}
-                tone={reachable ? "ok" : "danger"}
-                size="hero"
-              />
-            )) : <Stat label="守护进程" value={status?.process_managers ? "未使用" : "—"} size="hero" />}
+      {tab === "diagnostics" ? (
+        <Panel className="px-8 py-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-ink">编排诊断</h2>
+            <Button size="sm" variant="ghost" disabled={refreshing} onClick={() => void refreshServices()}>刷新</Button>
           </div>
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={() => void refreshAll()}>
-              刷新
-            </Button>
-            <Button variant="primary" onClick={openDeployDialog} disabled={deployableProjects.length === 0}>
-              发起部署
-            </Button>
-          </div>
-        </div>
-        {status ? (
-          <div className="mt-4 text-sm text-ink-faint">状态采集时间：{formatTime(status.generated_at)}</div>
-        ) : null}
-      </Panel>
-
-      {/* 全局发布通道（Grail） */}
-      <ReleaseChannelPanel />
-
-      {/* Manifest 校验结果 */}
-      <Panel className="px-8 py-6">
-        <h2 className="mb-4 text-xl font-bold text-ink">Manifest 校验结果</h2>
-        {validationError ? (
-          <SectionError message={validationError} onRetry={() => void loadValidation()} />
-        ) : !validation ? (
-          <Spinner />
-        ) : (
-          <div className="space-y-3">
-            {validation.ok ? (
-              <Banner tone="ok">聚合校验通过，全部清单可被编排器接受。</Banner>
-            ) : (
-              <Banner tone="danger">
-                聚合校验存在 {validation.errors.length} 项错误，Cupbearer 会拒绝启动任何部署/回滚运行。
-              </Banner>
-            )}
-            {validation.errors.length > 0 ? (
-              <Inset className="px-5 py-4">
-                <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-danger">
-                  分项错误（{validation.errors.length}）
-                </div>
-                <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-danger">
-                  {validation.errors.map((line, index) => (
-                    <li key={index}>{line}</li>
-                  ))}
-                </ul>
-              </Inset>
-            ) : null}
-            {validation.warnings.length > 0 ? (
-              <Inset className="px-5 py-4">
-                <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-warn">
-                  警告（{validation.warnings.length}）
-                </div>
-                <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-warn">
-                  {validation.warnings.map((line, index) => (
-                    <li key={index}>{line}</li>
-                  ))}
-                </ul>
-              </Inset>
-            ) : null}
-          </div>
-        )}
-
-        {/* 聚合 Manifest 清单 */}
-        <div className="mt-6">
-          {manifestsError ? (
-            <SectionError message={manifestsError} onRetry={() => void loadManifests()} />
-          ) : !manifests ? (
+          {managers.length > 0 ? (
+            <ul className="mb-4 flex flex-wrap gap-3">
+              {managers.map(({ manager, reachable }) => (
+                <li key={manager}><Badge tone={reachable ? "ok" : "danger"}>{processManagerLabel(manager)} {reachable ? "可达" : "不可达"}</Badge></li>
+              ))}
+            </ul>
+          ) : null}
+          <h3 className="mb-3 font-semibold text-ink">清单校验</h3>
+          {validationError ? (
+            <SectionError message={validationError} onRetry={() => void loadValidation()} />
+          ) : !validation ? (
             <Spinner />
           ) : (
-            <>
-              {manifests.errors.length > 0 ? (
-                <Banner tone="warn" className="mb-3">
-                  <div>
-                    <div className="font-semibold">清单装载错误（{manifests.errors.length}）</div>
-                    <ul className="mt-1 list-disc space-y-1 pl-5 font-mono text-sm">
-                      {manifests.errors.map((line, index) => (
-                        <li key={index}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
+            <div className="space-y-3">
+              {validation.ok ? (
+                <Banner tone="ok">聚合校验通过，全部清单可被编排器接受。</Banner>
+              ) : (
+                <Banner tone="danger">
+                  聚合校验存在 {validation.errors.length} 项错误，Cupbearer 会拒绝启动任何部署/回滚运行。
                 </Banner>
+              )}
+              {validation.errors.length > 0 ? (
+                <Inset className="px-5 py-4">
+                  <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-danger">
+                    分项错误（{validation.errors.length}）
+                  </div>
+                  <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-danger">
+                    {validation.errors.map((line, index) => (
+                      <li key={index}>{line}</li>
+                    ))}
+                  </ul>
+                </Inset>
               ) : null}
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>项目</Th>
-                    <Th>分组</Th>
-                    <Th>声明版本</Th>
-                    <Th>管理归属</Th>
-                    <Th>清单来源</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {manifests.projects.map((entry: DeployManifestEntry) => (
-                    <tr key={entry.project}>
-                      <Td>
-                        <div className="font-semibold text-ink">{entry.display_name || entry.project}</div>
-                        <div className="font-mono text-sm text-ink-faint">{entry.project}</div>
-                      </Td>
-                      <Td>{entry.group || "—"}</Td>
-                      <Td className="font-mono">{entry.service_version || "—"}</Td>
-                      <Td>{managerBadge(entry)}</Td>
-                      <Td className="max-w-72 truncate font-mono text-sm text-ink-faint">{entry.source_path}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+              {validation.warnings.length > 0 ? (
+                <Inset className="px-5 py-4">
+                  <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-warn">
+                    警告（{validation.warnings.length}）
+                  </div>
+                  <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-warn">
+                    {validation.warnings.map((line, index) => (
+                      <li key={index}>{line}</li>
+                    ))}
+                  </ul>
+                </Inset>
+              ) : null}
+            </div>
+          )}
+
+          {/* 清单装载错误 */}
+          <div className="mt-6">
+            {manifestsError ? (
+              <SectionError message={manifestsError} onRetry={() => void loadManifests()} />
+            ) : !manifests ? (
+              <Spinner />
+            ) : manifests.errors.length > 0 ? (
+              <Banner tone="warn" className="mb-3">
+                <div>
+                  <div className="font-semibold">清单装载错误（{manifests.errors.length}）</div>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 font-mono text-sm">
+                    {manifests.errors.map((line, index) => (
+                      <li key={index}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              </Banner>
+            ) : null}
+          </div>
+        </Panel>
+      ) : null}
+
+      {tab === "services" ? (
+        <Panel className="space-y-4 px-6 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-ink">服务状态</h2>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" disabled={refreshing} onClick={() => void refreshServices()}>刷新</Button>
+              {canOperate ? <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>导入服务</Button> : null}
+              {canOperate && hasContainerServices ? (
+                <Button size="sm" variant="outline" onClick={() => openDeployDialog("container")}>部署容器栈</Button>
+              ) : null}
+              {canOperate && deployableProjects.length > 0 ? (
+                <Button size="sm" variant="primary" onClick={() => openDeployDialog("baremetal")}>发起部署</Button>
+              ) : null}
+            </div>
+          </div>
+
+          {validationError || manifestsError || validation?.ok === false || unreachableManagers.length > 0 ? (
+            <Banner tone="danger">
+              <div>
+                {[
+                  validation?.ok === false && `清单校验有 ${validation.errors.length} 项错误`,
+                  unreachableManagers.length > 0 && `守护进程不可达（${unreachableManagers.map(({ manager }) => processManagerLabel(manager)).join("、")}）`,
+                  (validationError || manifestsError) && "无法读取清单或校验结果",
+                ].filter(Boolean).join(" · ")}
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => setTab("diagnostics")}>查看诊断</Button>
+            </Banner>
+          ) : null}
+          {statusError ? <SectionError message={statusError} onRetry={() => void loadStatus()} /> : !status ? <Spinner /> : (
+            <>
+              {statusByProject.size === 0 ? <p className="py-6 text-center text-ink-muted">暂无服务。</p> : (
+                <Table>
+                  <thead><tr><Th>服务</Th><Th>健康</Th><Th>当前版本</Th><Th>操作</Th></tr></thead>
+                  <tbody>
+                    {[...statusByProject.values()].sort((a, b) => Number(b.healthy === false) - Number(a.healthy === false)).map((project) => {
+                      const declared = manifestByProject.get(project.project);
+                      const actionable = canOperate && declared?.can_rollback === true;
+                      const versionDiffers = project.declared_version && project.declared_version !== project.active_version;
+                      return (
+                        <tr key={project.project}>
+                          <Td>
+                            <details>
+                              <summary className="cursor-pointer font-semibold text-ink">{declared?.display_name || project.project}</summary>
+                              <div className="mt-2 max-w-80 space-y-1 break-words text-sm text-ink-muted">
+                                <div className="font-mono">{project.project}{project.group ? ` · ${project.group}` : ""}</div>
+                                <div>{managerBadge(project)} {project.tinyvisor_state}</div>
+                                {declared?.manager && declared.manager !== project.manager ? (
+                                  <div>清单声明 {managerLabel(declared.manager, declared.kind)}</div>
+                                ) : null}
+                                {declared?.source_path ? <div className="font-mono">{declared.source_path}</div> : null}
+                                {project.detail ? <div>{project.detail}</div> : null}
+                              </div>
+                            </details>
+                          </Td>
+                          <Td>
+                            {project.healthy === undefined ? <span className="text-ink-faint">未报告</span> : project.healthy
+                              ? <Badge tone="ok">健康</Badge> : <Badge tone="danger">异常</Badge>}
+                          </Td>
+                          <Td>
+                            <div className="font-mono">{project.active_version || "—"}</div>
+                            {versionDiffers ? <div className="text-xs text-ink-muted">声明 {project.declared_version}</div> : null}
+                          </Td>
+                          <Td>{actionable ? (
+                            <Button variant="outline" size="sm" onClick={() => openRollbackDialog(project.project)}>回滚</Button>
+                          ) : <span className="text-sm text-ink-faint">{canOperate && declared?.can_deploy ? "—" : "只读"}</span>}</Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+              <div className="text-xs text-ink-faint">更新于 {formatTime(status.generated_at)}</div>
             </>
           )}
-        </div>
-      </Panel>
+        </Panel>
+      ) : null}
 
-      {/* 项目状态总览 */}
-      <Panel className="px-8 py-6">
-        <h2 className="mb-4 text-xl font-bold text-ink">项目状态总览</h2>
-        {statusError ? (
-          <SectionError message={statusError} onRetry={() => void loadStatus()} />
-        ) : !status ? (
-          <Spinner />
-        ) : (
-          <div className="space-y-3">
-            {unreachableManagers.map(({ manager }) => (
-              <Banner key={manager} tone="danger">
-                守护进程不可达（{processManagerLabel(manager)}）。使用该通道的项目会在部署预检中报告阻断。
-              </Banner>
-            ))}
-            <Table>
-              <thead>
-                <tr>
-                  <Th>项目</Th>
-                  <Th>管理归属</Th>
-                  <Th>声明版本</Th>
-                  <Th>活跃版本</Th>
-                  <Th>进程状态</Th>
-                  <Th>健康</Th>
-                  <Th>操作</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {status.projects.map((project) => {
-                  const declared = manifestByProject.get(project.project);
-                  const actionable = declared?.can_rollback === true;
-                  const isExternal = project.kind === "external";
-                  const managerDrifted =
-                    declared !== undefined &&
-                    !isExternal &&
-                    declared.manager !== project.manager &&
-                    project.manager !== "";
-                  return (
-                    <tr key={project.project || project.detail}>
-                      <Td>
-                        <div className="font-semibold text-ink">{project.project || "（校验错误行）"}</div>
-                        {project.group ? <div className="text-sm text-ink-faint">{project.group}</div> : null}
-                        {project.detail ? (
-                          <div className="mt-1 max-w-80 font-mono text-sm text-ink-faint">{project.detail}</div>
-                        ) : null}
-                      </Td>
-                      <Td>
-                        {managerBadge(project)}
-                        {managerDrifted ? (
-                          <div className="mt-1 text-sm text-ink-faint">
-                            Manifest 声明：{managerLabel(declared!.manager, declared!.kind)}
-                          </div>
-                        ) : null}
-                      </Td>
-                      <Td className="font-mono">{project.declared_version || "—"}</Td>
-                      <Td className="font-mono">{project.active_version || "—"}</Td>
-                      <Td>{project.tinyvisor_state ? <Badge tone="info">{project.tinyvisor_state}</Badge> : "—"}</Td>
-                      <Td>
-                        {project.healthy === undefined ? (
-                          "—"
-                        ) : project.healthy ? (
-                          <Badge tone="ok">健康</Badge>
-                        ) : (
-                          <Badge tone="danger">异常</Badge>
-                        )}
-                      </Td>
-                      <Td>
-                        {actionable ? (
-                          <Button variant="outline" size="sm" onClick={() => openRollbackDialog(project.project)}>
-                            回滚
-                          </Button>
-                        ) : (
-                          <span className="text-sm text-ink-faint">
-                            {isExternal
-                              ? "外部依赖 · 无部署动作"
-                              : declared
-                                ? "回滚不可用"
-                                : "未在 Manifest 声明"}
-                          </span>
-                        )}
-                      </Td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
+      <Dialog open={importOpen} onClose={() => setImportOpen(false)} title="导入已有服务" wide>
+        {importOpen ? <DiscoverySection onImported={refreshServices} /> : null}
+      </Dialog>
+
+      {tab === "runs" ? (
+        <Panel className="px-8 py-6">
+          <div className="mb-4 flex items-center justify-between gap-4">
+            <h2 className="text-xl font-bold text-ink">运行记录</h2>
+            <Button variant="ghost" size="sm" onClick={() => void loadRuns()}>
+              刷新列表
+            </Button>
           </div>
-        )}
-      </Panel>
+          {runsError ? (
+            <SectionError message={runsError} onRetry={() => void loadRuns()} />
+          ) : runsLoading && runs.length === 0 ? (
+            <Spinner />
+          ) : runs.length === 0 ? (
+            <div className="py-8 text-center text-ink-faint">尚无运行记录。</div>
+          ) : (
+            <div className="space-y-2">
+              {runs.map((summary) => (
+                <button
+                  key={summary.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRunId(summary.id);
+                    setRunDetail(null);
+                    setRunDetailError(null);
+                    void loadRunDetail(summary.id);
+                  }}
+                  className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-md border px-5 py-4 text-left transition-colors
+                    ${selectedRunId === summary.id ? "border-accent bg-raised" : "border-edge bg-base hover:bg-raised"}`}
+                >
+                  <div className="flex items-center gap-3">
+                    {runStateBadge(summary.state)}
+                    <Badge tone={summary.type === "rollback" ? "gold" : "neutral"}>
+                      {runTypeLabel(summary.type)}
+                    </Badge>
+                    <span className="font-mono text-sm text-ink">{summary.id}</span>
+                  </div>
+                  <div className="flex items-center gap-4 text-sm text-ink-faint">
+                    <span>
+                      {Object.entries(summary.outcomes ?? {})
+                        .map(([outcome, count]) => `${outcomeLabel(outcome)}×${count}`)
+                        .join(" · ") || "—"}
+                    </span>
+                    <span>{formatTime(summary.started_at)}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
 
-      {/* 运行历史与逐项进度 */}
-      <Panel className="px-8 py-6">
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-ink">运行记录</h2>
-          <Button variant="ghost" size="sm" onClick={() => void loadRuns()}>
-            刷新列表
-          </Button>
-        </div>
-        {runsError ? (
-          <SectionError message={runsError} onRetry={() => void loadRuns()} />
-        ) : runs.length === 0 ? (
-          <div className="py-8 text-center text-ink-faint">尚无运行记录。</div>
-        ) : (
-          <div className="space-y-2">
-            {runs.map((summary) => (
-              <button
-                key={summary.id}
-                type="button"
-                onClick={() => {
-                  setSelectedRunId(summary.id);
-                  setRunDetail(null);
-                  setRunDetailError(null);
-                  void loadRunDetail(summary.id);
-                }}
-                className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-md border px-5 py-4 text-left transition-colors
-                  ${selectedRunId === summary.id ? "border-accent bg-raised" : "border-edge bg-base hover:bg-raised"}`}
-              >
-                <div className="flex items-center gap-3">
-                  {runStateBadge(summary.state)}
-                  <Badge tone={summary.type === "rollback" ? "gold" : "neutral"}>
-                    {summary.type === "rollback" ? "回滚" : "部署"}
-                  </Badge>
-                  <span className="font-mono text-sm text-ink">{summary.id}</span>
-                </div>
-                <div className="flex items-center gap-4 text-sm text-ink-faint">
-                  <span>
-                    {Object.entries(summary.outcomes ?? {})
-                      .map(([outcome, count]) => `${outcomeLabel(outcome)}×${count}`)
-                      .join(" · ") || "—"}
-                  </span>
-                  <span>{formatTime(summary.started_at)}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+        </Panel>
+      ) : null}
 
-        {/* 单次运行逐项进度 */}
+      <Dialog open={selectedRunId !== null} onClose={() => {
+        runDetailRequest.current += 1;
+        setSelectedRunId(null);
+      }} title="运行详情" wide>
         {selectedRunId ? (
-          <div className="mt-6 border-t border-edge pt-6">
+          <div>
             {runDetailError ? (
               <SectionError message={runDetailError} onRetry={() => void loadRunDetail(selectedRunId)} />
             ) : !runDetail ? (
@@ -857,7 +858,7 @@ export default function OrchestrationView() {
                   <span className="font-mono text-ink">{runDetail.id}</span>
                   {runStateBadge(runDetail.state)}
                   <Badge tone={runDetail.type === "rollback" ? "gold" : "neutral"}>
-                    {runDetail.type === "rollback" ? "回滚" : "部署"}
+                    {runTypeLabel(runDetail.type)}
                   </Badge>
                   {runDetail.options.dry_run ? <Badge tone="info">dry-run</Badge> : null}
                   <span className="text-sm text-ink-faint">
@@ -940,102 +941,108 @@ export default function OrchestrationView() {
             )}
           </div>
         ) : null}
-      </Panel>
+      </Dialog>
 
       {/* 部署对话框 */}
       <Dialog
-        open={deployOpen}
-        onClose={() => setDeployOpen(false)}
-        title="发起部署"
+        open={deployMode !== null}
+        onClose={() => { if (!triggerBusy) setDeployMode(null); }}
+        title={deployMode === "container" ? "部署容器栈" : "发起部署"}
         wide
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDeployOpen(false)}>
+            <Button variant="ghost" disabled={triggerBusy} onClick={() => setDeployMode(null)}>
               取消
             </Button>
-            <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || deployableProjects.length === 0}>
+            <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || (deployMode === "baremetal" && deployCount === 0)}>
               {triggerBusy ? <Spinner size={16} /> : null}
-              {deployDryRun ? "开始演练" : "开始部署"}
+              {deployMode === "container" ? "启动容器栈" : deployCount ? `${deployDryRun ? "演练" : "部署"} ${deployCount} 个项目` : "请选择部署范围"}
             </Button>
           </>
         }
       >
-        <div className="space-y-5">
-          <div>
-            <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-faint">
-              项目范围（不勾选时按默认版本全量部署）
-            </div>
-            {manifests && manifests.projects.length > 0 ? (
-              <div className="space-y-2">
-                {manifests.projects.map((entry) => {
-                  const deployable = isDeployable(entry);
-                  const checked = deploySelection.includes(entry.project);
-                  return (
-                    <div
-                      key={entry.project}
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge px-4 py-3
-                        ${deployable ? "hover:bg-raised" : "opacity-60"}`}
-                    >
-                      <label className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={!deployable || triggerBusy}
-                          onChange={() => toggleDeployProject(entry.project)}
-                          className="h-4 w-4 accent-[var(--ha-accent)]"
-                        />
-                        <span className="font-mono text-ink">{entry.project}</span>
-                        <span className="text-sm text-ink-faint">{entry.display_name}</span>
-                      </label>
-                      {deployable ? (
+        {triggerFailure ? <Banner tone="danger"><div>{triggerFailure.message}<ErrorPayload failure={triggerFailure} /></div></Banner> : null}
+        {deployMode === "container" ? (
+          <p className="text-sm text-ink-muted">Cupbearer 将按 Compose 模板启动整套容器服务。</p>
+        ) : (
+          <div className="space-y-5">
+            <fieldset className="space-y-2">
+              <legend className="font-semibold text-ink">部署范围</legend>
+              <label className="flex gap-2">
+                <input type="radio" name="deploy-scope" checked={deployScope === "selected"} onChange={() => setDeployScope("selected")} disabled={triggerBusy} />
+                选择项目
+              </label>
+              <label className="flex gap-2">
+                <input type="radio" name="deploy-scope" checked={deployScope === "all"} onChange={() => setDeployScope("all")} disabled={triggerBusy} />
+                全部可部署项目（{deployableProjects.length} 个）
+              </label>
+            </fieldset>
+            {usesGrail ? <div className="text-sm text-ink-muted">Grail 发布通道 {deployChannel ?? "读取中…"}</div> : null}
+            {deployScope === "selected" ? (
+              <div>
+                <div className="space-y-2">
+                  {deployableProjects.map((entry) => {
+                    const checked = deploySelection.includes(entry.project);
+                    return (
+                      <div
+                        key={entry.project}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge px-4 py-3"
+                      >
+                        <label className="flex items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={triggerBusy}
+                            onChange={() => toggleDeployProject(entry.project)}
+                            className="h-4 w-4 accent-[var(--ha-accent)]"
+                          />
+                          <span className="font-mono text-ink">{entry.project}</span>
+                          <span className="text-sm text-ink-faint">{entry.display_name}</span>
+                        </label>
                         <DeployVersionPicker
-                          entry={entry}
-                          active={statusByProject.get(entry.project)?.active_version}
-                          value={checked ? (targetVersions[entry.project] ?? "") : ""}
-                          disabled={!checked || triggerBusy}
-                          onChange={(version) => setTargetVersions((current) => ({ ...current, [entry.project]: version }))}
+                            entry={entry}
+                            active={statusByProject.get(entry.project)?.active_version}
+                            value={checked ? (targetVersions[entry.project] ?? "") : ""}
+                            disabled={!checked || triggerBusy}
+                            onChange={(version) => setTargetVersions((current) => ({ ...current, [entry.project]: version }))}
                         />
-                      ) : (
-                        <Badge tone="warn">部署不可用 · {managerLabel(entry.manager, entry.kind)}</Badge>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            ) : (
-              <div className="text-sm text-ink-faint">Manifest 清单不可用，无法选择项目范围。</div>
-            )}
-          </div>
+            ) : null}
 
-          <div className="flex flex-wrap gap-8">
-            <label className="flex cursor-pointer items-center gap-3">
-              <input
-                type="checkbox"
-                checked={deployDryRun}
-                disabled={triggerBusy}
-                onChange={(event) => setDeployDryRun(event.target.checked)}
-                className="h-4 w-4 accent-[var(--ha-accent)]"
-              />
-              <span>
-                演练模式（dry-run）
-                <span className="block text-sm text-ink-faint">只输出执行计划，不落盘不重启</span>
-              </span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-3">
-              <input
-                type="checkbox"
-                checked={deployAutoRollback}
-                disabled={triggerBusy}
-                onChange={(event) => setDeployAutoRollback(event.target.checked)}
-                className="h-4 w-4 accent-[var(--ha-accent)]"
-              />
-              <span>
-                健康判定失败时自动回滚
-                <span className="block text-sm text-ink-faint">默认开启；关闭后失败只记录不回退</span>
-              </span>
-            </label>
+            <div className="flex flex-wrap gap-8">
+              <label className="flex cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={deployDryRun}
+                  disabled={triggerBusy}
+                  onChange={(event) => setDeployDryRun(event.target.checked)}
+                  className="h-4 w-4 accent-[var(--ha-accent)]"
+                />
+                <span>
+                  演练模式（dry-run）
+                  <span className="block text-sm text-ink-faint">只输出执行计划，不落盘不重启</span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={deployAutoRollback}
+                  disabled={triggerBusy}
+                  onChange={(event) => setDeployAutoRollback(event.target.checked)}
+                  className="h-4 w-4 accent-[var(--ha-accent)]"
+                />
+                <span>
+                  健康判定失败时自动回滚
+                  <span className="block text-sm text-ink-faint">默认开启；关闭后失败只记录不回退</span>
+                </span>
+              </label>
+            </div>
           </div>
-        </div>
+        )}
       </Dialog>
 
       {/* 回滚对话框 */}
@@ -1056,6 +1063,7 @@ export default function OrchestrationView() {
         }
       >
         <div className="space-y-5">
+          {triggerFailure ? <Banner tone="danger"><div>{triggerFailure.message}<ErrorPayload failure={triggerFailure} /></div></Banner> : null}
           <Field label="目标版本（留空 = 自动选上一个非活跃版本）">
             <Input
               value={rollbackTo}

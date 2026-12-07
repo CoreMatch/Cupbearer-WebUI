@@ -68,7 +68,7 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
     <div className="space-y-4">
       {managed.length === 0 ? (
         <Banner tone="warn">
-          没有受 Cupbearer 管理的项目可确认。{path === "container" ? "容器路径的栈状态以 compose/容器自身为准；本表仅反映 Cupbearer 视角。" : "回到第 4 步检查清单。"}
+          没有受 Cupbearer 管理的项目可确认。{path === "container" ? "容器路径的栈状态以 compose/容器自身为准；本表仅反映 Cupbearer 视角。" : "返回「产物来源」检查清单。"}
         </Banner>
       ) : allGood ? (
         <Banner tone="ok">
@@ -77,7 +77,7 @@ export default function HealthStep({ path }: { path: DeployPath | null }) {
       ) : (
         <Banner tone="danger">
           尚未全部就绪：{healthyCount}/{managed.length} 健康，{versionAligned}/{managed.length}
-          版本对齐。下面的表指出谁没好；失败项目的运行详情在高级界面（编排操作 → 运行记录）可查。
+          版本对齐。可在下表查看异常服务，并在工作台的「运行记录」中查看部署详情。
         </Banner>
       )}
 

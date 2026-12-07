@@ -27,7 +27,6 @@ import {
 // 每步可回退、可跳过（留痕）、能看到"为什么需要这一步"；步骤与人填的
 // 输入持久化在 localStorage，刷新/重开断点续跑（后端运行记录的续跑由
 // 服务端负责，见 knowledge/0008 与 Cupbearer knowledge/0016）。
-// 高级用户直连入口保留在"编排操作"页签，向导不替代它。
 
 export default function WizardView({ onComplete }: { onComplete: () => void }) {
   const [state, setState] = useState<WizardState>(() => loadWizardState());

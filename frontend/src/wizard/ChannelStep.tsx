@@ -102,8 +102,7 @@ export default function ChannelStep({
   return (
     <div className="space-y-4">
       <Banner tone="info">
-        全局发布通道是一个常驻值：开荒时必须显式选择一次，之后在"编排操作"页签仍可修改——
-        但每次修改都是对全部 Grail 取件项目同时生效（下次部署生效，不回写任何项目清单）。
+        在首次设置时选择全局发布通道，之后可在工作台的「设置」中修改。修改会在下次部署时影响所有通过 Grail 取件的项目。
       </Banner>
       {containerLocked ? (
         <Banner tone="warn">

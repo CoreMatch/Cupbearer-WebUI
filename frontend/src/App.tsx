@@ -209,12 +209,12 @@ export default function App() {
                 </Button>
               </>
             ) : (
-              <Badge tone="warn">免登录模式</Badge>
+              <Badge tone={session.authenticated ? "ok" : "warn"}>{session.authenticated ? "本机受信会话" : "只读模式"}</Badge>
             )}
           </div>
         </header>
 
-        {!session.auth_required ? (
+        {!session.authenticated ? (
           <Banner tone="warn">
             本实例未配置部署凭据（cupbearer.token）：处于免登录模式，只读视图可用，
             触发部署/回滚会被后端拒绝（503）。
@@ -235,7 +235,7 @@ export default function App() {
             {!setup?.complete ? (
               <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>返回首次设置</Button>
             ) : null}
-            <OrchestrationView />
+            <OrchestrationView canOperate={session.authenticated} />
           </>
         ) : !setup ? (
           setupError ? <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button> : <Spinner />

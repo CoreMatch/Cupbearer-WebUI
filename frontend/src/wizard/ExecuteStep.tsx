@@ -49,7 +49,7 @@ function failureGuidance(data: UpstreamErrorData | undefined, message: string): 
     return "这是清单校验拒绝：回到第 4 步看分项错误。";
   }
   if (message.includes("run already in progress")) {
-    return "已有一次运行在进行：等它结束（运行记录页可见），或到高级界面跟踪。";
+    return "已有一次运行正在执行，可在工作台的「运行记录」中查看进度。";
   }
   return "修正后重新触发；运行记录会保留本次失败现场。";
 }
