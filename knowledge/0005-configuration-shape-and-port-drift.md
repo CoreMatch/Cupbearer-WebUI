@@ -25,7 +25,9 @@ Record the verified shape and the drift:
   `version: "1"`, `server.listen: ":2771"`, `server.public_base_url:
   "http://127.0.0.1" + ":2771"`, `server.frontend_dist: "./frontend/dist"`,
   `cupbearer.base_url: "http://127.0.0.1" + ":2700"`, `state.projects_path:
-  "./data/projects.json"`.
+  "./data/projects.json"`, `state.sessions_path: "./data/sessions.json"`
+  (added 2026-12-07: login sessions are persisted and never expire
+  server-side; empty path = in-memory only).
 - **Migration framework at version "1" with an empty chain**
   (`internal/config/migrations.go::ConfigVersion`,
   `internal/config/migrations.go::configMigrations`); a config without
