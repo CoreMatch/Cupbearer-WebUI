@@ -97,6 +97,11 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			operations.POST("/:id/complete", handler.CompleteOperation)
 			operations.POST("/:id/complete-draft", handler.PostOperationCompleteDraft)
 			operations.POST("/:id/verify-homepage", handler.PostOperationVerifyHomepage)
+			operations.GET("/:id/ledger", handler.GetOperationLedger)
+			operations.POST("/:id/ledger/steps", handler.PostOperationLedgerStep)
+			operations.POST("/:id/ledger/retry", handler.PostOperationLedgerRetry)
+			operations.POST("/:id/ledger/rollback", handler.PostOperationRollbackPoint)
+			operations.GET("/:id/rollback-points", handler.GetOperationRollbackPoints)
 		}
 
 		// 统一设置表单：字段四级优先级解析、预览与唯一应用动作。

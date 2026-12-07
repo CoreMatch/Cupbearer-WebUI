@@ -363,6 +363,10 @@ type Operation struct {
 	Settings *SettingsContext `json:"settings,omitempty"`
 	// AdoptionGaps 是最近一次应用登记的接管缺口（complete 时并入回执）。
 	AdoptionGaps []MissingComponent `json:"adoption_gaps,omitempty"`
+	// RunSteps 是执行账本的逐项检查点（规格 §Import and execution screens）。
+	RunSteps []OperationRunStep `json:"run_steps,omitempty"`
+	// RollbackPoints 是替换前的回滚点引用。
+	RollbackPoints []RollbackPoint `json:"rollback_points,omitempty"`
 	// Blockers 记录阻断项。
 	Blockers []string `json:"blockers,omitempty"`
 	// CreatedAt / UpdatedAt 是时间戳。
@@ -377,4 +381,56 @@ type SettingsContext struct {
 	RootManifestPath string   `json:"root_manifest_path,omitempty"`
 	SourceRoot       string   `json:"source_root,omitempty"`
 	SelectedProjects []string `json:"selected_projects,omitempty"`
+}
+
+// OperationStepStatus 是执行记录里单个资源步骤的状态。
+// 规格 §Import and execution screens：区分等待操作员、运行中、完成、失败、已恢复。
+type OperationStepStatus string
+
+const (
+	RunStepWaitingOperator OperationStepStatus = "waiting_operator"
+	RunStepRunning         OperationStepStatus = "running"
+	RunStepCompleted       OperationStepStatus = "completed"
+	RunStepFailed          OperationStepStatus = "failed"
+	RunStepRecovered       OperationStepStatus = "recovered"
+)
+
+// OperationRunStep 是操作执行账本里的一条逐项检查点：资源、动作、状态、时间与结果。
+// 规格要求换一个浏览器打开同一次运行必须看到同样的检查点，因此账本落服务端。
+type OperationRunStep struct {
+	// Name 是步骤键（同一操作内唯一，重复登记视为覆盖更新）。
+	Name string `json:"name"`
+	// Resource 是被操作的资源（服务、数据库、目录…）。
+	Resource string `json:"resource"`
+	// Action 是资源上的动作。
+	Action string `json:"action"`
+	// Status 是步骤状态。
+	Status OperationStepStatus `json:"status"`
+	// Result 是给人看的结果或失败原因。
+	Result string `json:"result,omitempty"`
+	// StartedAt / FinishedAt 是步骤时间。
+	StartedAt  time.Time `json:"started_at,omitempty"`
+	FinishedAt time.Time `json:"finished_at,omitempty"`
+	// RollbackPointRef 指向失败/恢复时可用的回滚点 ID。
+	RollbackPointRef string `json:"rollback_point_ref,omitempty"`
+	// StagedCredential 标记本步骤使用暂存凭据续跑（明文永不入账）。
+	StagedCredential bool `json:"staged_credential,omitempty"`
+}
+
+// RollbackPoint 是一次替换/恢复前留下的回滚点引用。
+// 规格 §Import and execution screens：查看回滚点展示受影响目标与恢复状态。
+// 备份本体归 Cupbearer 侧；面板只登记引用与受影响目标。
+type RollbackPoint struct {
+	// ID 是回滚点键。
+	ID string `json:"id"`
+	// Target 是被替换的目标（数据库名 / 目录 / 服务）。
+	Target string `json:"target"`
+	// Kind 是目标种类（database / directory / service）。
+	Kind string `json:"kind"`
+	// BackupIdentity 是 Cupbearer 侧备份的身份引用。
+	BackupIdentity string `json:"backup_identity,omitempty"`
+	// CreatedAt 是回滚点登记时间。
+	CreatedAt time.Time `json:"created_at"`
+	// RecoveryState 是恢复状态（available / restored / discarded）。
+	RecoveryState string `json:"recovery_state,omitempty"`
 }
