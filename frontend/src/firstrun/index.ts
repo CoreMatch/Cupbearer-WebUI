@@ -28,6 +28,15 @@ export type { ReceiptViewProps } from "./ReceiptView";
 export { LedgerView, stepStatusLabel, rollbackPointLabel } from "./LedgerView";
 export type { LedgerViewProps } from "./LedgerView";
 
+export { ContainerPlanView } from "./ContainerPlanView";
+export type { ContainerPlanViewProps } from "./ContainerPlanView";
+
+export { ContainerSetupFlow } from "./ContainerSetupFlow";
+export type { ContainerSetupFlowProps } from "./ContainerSetupFlow";
+
+export { PostSetupPanel } from "./PostSetupPanel";
+export type { PostSetupPanelProps } from "./PostSetupPanel";
+
 // 组件用到的共享类型一并转出，调用方不必再去 ../api 单独引。
 export type {
   FieldSource,
@@ -51,4 +60,8 @@ export type {
   OperationRunStep,
   OperationStepStatus,
   RollbackPoint,
+  ContainerEnvironment,
+  ContainerPlan,
+  PostSetupOverview,
+  PostSetupPendingItem,
 } from "../api";

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Banner, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ha/ui";
-import { api, type PreviewPlan, type Receipt, type SelectionResolveResult } from "./api";
+import { api, type PostSetupOverview, type PostSetupPendingItem, type PreviewPlan, type Receipt, type SelectionResolveResult } from "./api";
+import { ContainerSetupFlow, PostSetupPanel } from "./firstrun";
 import PathStep from "./wizard/PathStep";
 import ChannelStep from "./wizard/ChannelStep";
 import SelfCheckStep from "./wizard/SelfCheckStep";
@@ -56,6 +57,72 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
   const [postSetupOpen, setPostSetupOpen] = useState(false);
   // 服务集合（服务选择步解析出来的，网络步要复用同一份监听器清单）。
   const [selectionResult, setSelectionResult] = useState<SelectionResolveResult | null>(null);
+  // 开荒后设置总览（只读，打开入口时才拉取）。
+  const [postSetupOverview, setPostSetupOverview] = useState<PostSetupOverview | null>(null);
+  const [postSetupLoading, setPostSetupLoading] = useState(false);
+  const [postSetupError, setPostSetupError] = useState<string | null>(null);
+  const [remedyBusy, setRemedyBusy] = useState<string | null>(null);
+
+  // 草稿里的设置输入：审阅/执行/容器/开荒后设置共用同一份。
+  const draftSettings = useMemo(
+    () => ({
+      mode: state.firstRun.mode || "baremetal",
+      root_manifest_path: state.firstRun.root_manifest_path,
+      source_root: state.firstRun.source_root,
+      selected_projects: state.firstRun.selected_projects,
+      edits: state.firstRun.edits,
+    }),
+    [state.firstRun],
+  );
+
+  const loadPostSetup = useCallback(() => {
+    setPostSetupLoading(true);
+    setPostSetupError(null);
+    api
+      .postSetupOverview(draftSettings)
+      .then(setPostSetupOverview)
+      .catch((err: unknown) => setPostSetupError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setPostSetupLoading(false));
+  }, [draftSettings]);
+
+  useEffect(() => {
+    if (postSetupOpen) loadPostSetup();
+  }, [postSetupOpen, loadPostSetup]);
+
+  // 待处理事项的补救交接：能就地做的（补齐草稿、验证首页）做完即刷新总览；
+  // 需要回到对应步骤做的（续跑、编辑设置）只负责导航，不伪造执行。
+  function handleRemedy(item: PostSetupPendingItem) {
+    const opId = item.operation_id ?? "";
+    const key = `${item.kind}-${item.title}`;
+    switch (item.remedy) {
+      case "complete_draft":
+        if (!opId) return;
+        setRemedyBusy(key);
+        api
+          .createCompleteDraft(opId)
+          .then(loadPostSetup)
+          .catch((err: unknown) => setPostSetupError(err instanceof Error ? err.message : String(err)))
+          .finally(() => setRemedyBusy(null));
+        break;
+      case "verify_homepage":
+        if (!opId) return;
+        setRemedyBusy(key);
+        api
+          .verifyOperationHomepage(opId)
+          .then(loadPostSetup)
+          .catch((err: unknown) => setPostSetupError(err instanceof Error ? err.message : String(err)))
+          .finally(() => setRemedyBusy(null));
+        break;
+      case "ledger_retry":
+        setPostSetupOpen(false);
+        goTo("receipt");
+        break;
+      case "edit_settings":
+        setPostSetupOpen(false);
+        goTo("review");
+        break;
+    }
+  }
 
   // 持久化：步骤与输入变化即落 localStorage（续跑依据）。
   useEffect(() => {
@@ -127,6 +194,8 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
     setReviewBlocked(false);
     setReceiptReady(null);
     setPostSetupOpen(false);
+    setPostSetupOverview(null);
+    setPostSetupError(null);
     setSelectionResult(null);
   }
 
@@ -324,6 +393,9 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
           />
         ) : null}
         {state.step === "execute" ? <ExecuteStep path={state.path} onResult={setExecuteOk} /> : null}
+        {state.step === "execute" && state.path === "container" ? (
+          <ContainerSetupFlow settings={draftSettings} />
+        ) : null}
         {state.step === "health" ? <HealthStep path={state.path} /> : null}
         {state.step === "receipt" ? (
           <ReceiptStep
@@ -333,10 +405,23 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
           />
         ) : null}
         {postSetupOpen ? (
-          <Banner tone="info">
-            「开荒后设置」是规格保留的次要入口：规格已给出它的首个版本设计（待处理事项、服务与依赖、访问与托管、凭据与授权、运行与恢复），
-            但该页面在本面板尚未实现——这里只保留入口与返回导航，不伪造内容。
-          </Banner>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-ink">开荒后设置</h3>
+              <Button variant="ghost" size="sm" onClick={() => setPostSetupOpen(false)}>
+                返回收据
+              </Button>
+            </div>
+            {postSetupLoading ? <Banner tone="info">正在读取实例范围的只读总览…</Banner> : null}
+            {postSetupError ? (
+              <Banner tone="warn">
+                <span>开荒后设置总览读取失败：{postSetupError}</span>
+              </Banner>
+            ) : null}
+            {postSetupOverview && !postSetupLoading ? (
+              <PostSetupPanel overview={postSetupOverview} onRemedy={handleRemedy} busyRemedy={remedyBusy} />
+            ) : null}
+          </div>
         ) : null}
       </section>
 

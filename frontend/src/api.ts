@@ -520,6 +520,9 @@ export const api = {
   retryLedgerStep,
   postRollbackPoint,
   getRollbackPoints,
+  postContainerEnvironment,
+  postContainerPlan,
+  postSetupOverview,
 };
 
 export function isDeployable(entry: DeployManifestEntry): boolean {
@@ -1182,4 +1185,164 @@ export async function getRollbackPoints(id: string): Promise<RollbackPoint[]> {
     `/api/operations/${encodeURIComponent(id)}/rollback-points`,
   );
   return result.rollback_points ?? [];
+}
+
+// ---- 容器编排开荒（规格 §Container setup screens）----
+
+export type ContainerEnvironment = {
+  host: string;
+  docker_ok: boolean;
+  docker_detail?: string;
+  compose_ok: boolean;
+  compose_detail?: string;
+  project_name: string;
+  project_name_valid: boolean;
+  existing_containers?: string[];
+  existing_volumes?: string[];
+  collides: boolean;
+};
+
+export type ContainerServiceRow = {
+  project: string;
+  version?: string;
+  reason: string;
+  architecture?: string;
+  image?: string;
+  digest?: string;
+  base_webui?: boolean;
+  hosting_destination?: string;
+  blocked?: boolean;
+  block_reason?: string;
+};
+
+export type ContainerListenerRow = {
+  project: string;
+  name: string;
+  container_port: string;
+  host_bind: string;
+  published_port: string;
+  internal_address: string;
+};
+
+export type ContainerMountRow = {
+  project: string;
+  container_path: string;
+  host_path?: string;
+  named_volume?: string;
+  existing: boolean;
+};
+
+export type ContainerPlan = {
+  revision: string;
+  environment: ContainerEnvironment;
+  services: ContainerServiceRow[];
+  listeners: ContainerListenerRow[];
+  mounts: ContainerMountRow[];
+  external: { project: string; requirement?: string }[];
+  blockers: string[];
+  apply_enabled: boolean;
+  apply_note?: string;
+  run_steps_note?: string;
+};
+
+// 容器环境探针（重新检测 = 再调一次）。
+export async function postContainerEnvironment(projectName: string): Promise<ContainerEnvironment> {
+  return requestEnvelope<ContainerEnvironment>("/api/container/environment", {
+    method: "POST",
+    body: JSON.stringify({ project_name: projectName }),
+  });
+}
+
+// 容器编排计划：纯读，无 pull / 无 start。
+export async function postContainerPlan(input: SettingsInput & { project_name: string }): Promise<ContainerPlan> {
+  const plan = await requestEnvelope<ContainerPlan>("/api/container/plan", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return {
+    ...plan,
+    services: plan.services ?? [],
+    listeners: plan.listeners ?? [],
+    mounts: plan.mounts ?? [],
+    external: plan.external ?? [],
+    blockers: plan.blockers ?? [],
+  };
+}
+
+// ---- 开荒后设置（规格 §Post-setup settings）----
+
+export type PostSetupPendingItem = {
+  kind: "missing_component" | "homepage_pending" | "external_credential_consumer" | "interrupted_run" | "blocker";
+  title: string;
+  detail?: string;
+  operation_id?: string;
+  remedy: "complete_draft" | "verify_homepage" | "ledger_retry" | "edit_settings";
+};
+
+export type PostSetupServiceRow = {
+  project: string;
+  version?: string;
+  manager?: string;
+  health?: string;
+  sdk?: string;
+  sdk_capability: SDKCapability;
+  missing_dependencies?: string[];
+  locked?: boolean;
+};
+
+export type PostSetupSiteRow = {
+  project: string;
+  public_url?: string;
+  hosting: HostingOwner;
+  static_root?: string;
+  revision?: string;
+  homepage_verified: boolean;
+  last_checked_at?: string;
+  verified_at?: string;
+  operation_id?: string;
+};
+
+export type PostSetupCredentialRow = {
+  service: string;
+  field: string;
+  kind: string;
+  assigned_services?: string[];
+  last_verified?: string;
+};
+
+export type PostSetupRunRow = {
+  operation_id: string;
+  kind: OperationKind;
+  mode: OperationMode | "";
+  status: OperationStatus;
+  updated_at?: string;
+  failed_steps?: string[];
+  rollback_points?: RollbackPoint[];
+  interrupted?: boolean;
+};
+
+export type PostSetupOverview = {
+  instance: { mode: string; root_manifest_path?: string; source_root?: string };
+  pending_items: PostSetupPendingItem[];
+  services: PostSetupServiceRow[];
+  sites: PostSetupSiteRow[];
+  credentials: PostSetupCredentialRow[];
+  runs: PostSetupRunRow[];
+  note?: string;
+};
+
+// 开荒后设置总览：打开页面只发生读取。
+export async function postSetupOverview(input: SettingsInput): Promise<PostSetupOverview> {
+  const overview = await requestEnvelope<PostSetupOverview>("/api/postsetup/overview", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return {
+    ...overview,
+    pending_items: overview.pending_items ?? [],
+    services: overview.services ?? [],
+    sites: overview.sites ?? [],
+    credentials: overview.credentials ?? [],
+    runs: overview.runs ?? [],
+  };
 }
