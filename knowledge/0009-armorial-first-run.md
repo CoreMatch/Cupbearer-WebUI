@@ -11,7 +11,7 @@ After authentication, CB reads the instance setup status from the server. A new 
 | Fresh deployment → bare metal | Supervisor → services → credentials → network and hosting → review and apply | Selected deployment healthy, expected frontend available or explicitly handed off |
 | Fresh deployment → containers | Container entry, with a way back | The new container workflow is deferred. The existing advanced Compose operation remains accessible. |
 | Import | Source → preview → adopt or restore | The operator sees the inventory and the exact effects before deciding |
-| Adopt a single service | Verify its identity, location, manager, and available health check → register | Independent receipt for the registered service, including any degraded health. Core and WebUI may be absent. |
+| Adopt a single service | Read the running installation’s manifest and config → show read-only summary → register | Independent receipt for the registered service, including any degraded health. Core and WebUI may be absent. |
 | Restore a deployment | Resolve services, backup contents, credentials, destinations, conflicts, and hosting → review and apply | Restored data verified and the Core + WebUI deployment passes completion checks |
 
 Keep service selection ahead of any mutating bootstrap step. Step three of bare-metal deployment is credentials, after supervisor and services. Editing earlier choices invalidates the dependent preview. Keep unaffected inputs. Show the operator the generated changes and the one action that applies them. Path selection itself never installs software.
@@ -56,9 +56,11 @@ Hosting is per site and independent of the process supervisor. **CB-managed Cadd
 
 Support four explicit inputs: server-side manifest path, uploaded manifest, server-side archive path, uploaded archive. “Server” means the Cupbearer host. Both transports feed one inspector and return the same inventory for identical content. Single-service deployment manifests and whole-instance manifests are first-class inputs. Preview lists services and versions, backup items and destinations, included or missing artifacts, required credentials and unsupported declarations. A lone service manifest can seed a restore draft. Resolve the other mandatory components before running a whole deployment.
 
-The operator supplies a root instance manifest that explicitly maps each service directory to a project. Each directory contains the developer's service manifest and may contain configuration, artifacts or persistent files. Directory names are arbitrary. Project ID mismatches, duplicate service IDs, undeclared required files and ambiguous mappings are reported in preview. Unmapped directories never enter the execution plan. A MySQL backup is optional. Read its exact relative path and target database from the root manifest and import that logical dump into the designated database. Preserve application-level data from the dump. Avoid schema or row-level reconstruction in CB.
+The operator lists service **source paths**. For each path, CB opens the directory's developer-provided `deploy-manifest.yaml` and reads the project ID, version, dependencies, named ports, SDK capability and declared persistent directories. Directory names carry no identity. The root manifest needs only a path for each service. Keep optional target settings with the service they affect. A single developer manifest can enter the same flow directly.
 
-Proposed ZIP layout and YAML spelling (the owner confirmed the two levels of manifest and declared MySQL paths):
+After inspection, show one row per source path with its resolved service identity and version. The action determines the next screen. Restore opens the same editable target settings used by fresh deployment. Precedence for restore settings is the operator's current draft, then explicit instance-manifest overrides, then values in the backed-up service configuration, then the developer's defaults. Prompt for remaining required deployment inputs. Adoption instead reads effective settings from the existing installation. Display these fields read-only and ignore restore overrides in this branch. A target override cannot change a developer fact. A missing developer manifest, duplicate canonical path or duplicate resolved project identifies the affected path(s) and blocks application. Unlisted directories contribute no services.
+
+### Example bundle
 
 ```text
 armorial.zip
@@ -74,26 +76,31 @@ armorial.zip
 ```yaml
 manifest_version: 1
 kind: instance
+supervisor: tinyvisor
 services:
-  - project: hrpauth
-    directory: auth-service
-  - project: armorial-webui
-    directory: frontend
-  - project: haskinlib
-    directory: skin-service
-    persistent_dirs:
-      - storage
-mysql:
-  - project: hrpauth
-    database: hrpa
-    path: database/hrpa.sql
+  - path: auth-service
+    install_dir: /srv/armorial/core
+    ports: {http: 2778}
+    public_url: https://auth.example.org
+    hosting: caddy
+    mysql:
+      - path: database/hrpa.sql
+        database: hrpa
+  - path: frontend
+    public_url: https://armorial.example.org
+    hosting: external
+  - path: skin-service
 ```
 
-Resolve these paths relative to the instance root, except that each persistent directory is relative to its service directory and must match the service's declared data roots. Carry a service's topology or hosting overrides when present and prompt for missing decisions. A standalone root manifest on the server can resolve adjacent files. An uploaded standalone manifest cannot read siblings on the operator's computer. Request the missing files as a bundle or resolve available published artifacts from the parent. Preview computes digests for the selected inputs and verifies declared digests when present. A plain directory-based archive is a supported input. Password-protected backup generation is outside this specification.
+The last entry is complete for discovery. CB identifies the service and its declared data roots from `skin-service/deploy-manifest.yaml`. For the frontend entry, the wizard records the external site and shows its actual document root. On restore the operator can reassign the target ports, domains, service credentials and hosting, using the same validation and config rendering as fresh deployment. On adoption, identify the running deployment and read its actual config through the service-specific config reader. The summary shows observed port, URL, supervisor and hosting when available. Uploaded files may identify a service but the settings displayed must come from the running installation. If its config is unavailable, identify the missing file or permission and offer to recheck. Do not substitute an editable settings form. Do not require a public hostname for a service that runs without one.
+
+The source path locates material to read. The install directory locates the deployment on the target. In a ZIP, service and MySQL dump paths are relative to the instance manifest and must resolve inside the bundle. For a manifest already on the CB host, relative paths resolve from that manifest and absolute source paths must be inside a configured import root. An uploaded standalone manifest cannot access adjacent files on the operator's computer. Offer to upload the bundle or explicitly bind the referenced directory on the server. Pin developer manifests and artifacts from the parent for missing release materials only. A missing declared backup requires the actual backup file.
+
+MySQL backups are optional per service. Import each declared dump into its specified database. Never infer a target from the SQL filename or import an unlisted dump. Data directories come from the developer manifest and are resolved against the source service directory. Validate space, source identity, destination conflicts and content digests before applying. The structural contract is [the instance manifest schema in MC-Contract](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/schemas/cupbearer-instance-v1.schema.json). Filesystem containment, uniqueness of resolved projects, named listeners and actual credential bindings require runtime validation.
 
 Treat preview inputs as data. Inspect within configured import roots or private upload staging. Reject archive traversal, links escaping the bundle, duplicate destinations, invalid manifests, oversized expansions, and mismatched checksums. No hooks, service starts, database writes, or credential generation during preview. Bind the apply request to the checked content and destinations. Recheck if the input or running host changes.
 
-**Adopt** registers the existing deployment and verifies that the selected target matches the manifest. Report missing services and identity conflicts. Adoption preserves the running processes, contents and credentials. Single-service adoption can finish independently and returns a service receipt when there is no Armorial homepage.
+**Adopt** registers the existing deployment and verifies that the selected target matches the manifest. Report missing services and identity conflicts. Adoption preserves the running processes, contents and credentials. The operator selects the source and confirms the read-only inventory. CB performs no credential generation, database import, config write, Caddy reload or service restart. Single-service adoption can finish independently and returns a service receipt when there is no Armorial homepage.
 
 **Restore** includes business data, MySQL backups and declared persistent directories. Review shows each source snapshot, target schema or directory, estimated size, current occupancy, restore action and rollback location. Default to a new or empty target. Explicit replacement of a populated target requires a verified CB backup before the first destructive write. Coordinate affected writers and shared directories, validate sufficient space, restore data before application startup/migrations, verify database and file integrity, then start in dependency order. Checkpoint each item and its digest. Retrying cannot reapply a completed import or invalidate the pre-restore backup. A failed apply records whether rollback succeeded and which targets still need attention. Preserve the pre-replacement backup for the operator's rollback action.
 
@@ -109,6 +116,9 @@ A completion receipt records the operation, exact selected versions, data verifi
 | Manual scoped secret | Core issues the requested allowed grant, only the assigned service receives the credential, and reopening the wizard exposes no plaintext. |
 | Fresh panel | Download ZIP, interrupt, resume, self-test, provision projects and continue. A failed self-test leaves the draft actionable. |
 | Any of the four import sources | Identical contents produce identical preview, with both adoption and restore choices. Missing backups and ambiguous or corrupt inputs identify the affected item. |
+| Rename a service folder and update only its path | The resolved project, version, SDK capability and dependencies stay the same. A directory with a missing manifest yields a path-specific error. |
+| Import path-only and prefilled entries together | In restore, both reach the shared deployment settings. Explicit overrides prefill the named rows and omitted settings use recovered values, defaults or prompts. |
+| Adopt a running service whose live port differs from a bundle override | The read-only summary shows the live port. Registering it writes only CB inventory, with no port, domain or credential form. |
 | Adopt one service twice | A single registration and receipt, no process restart and no database or file replacement. |
 | Restore over existing data | Default blocks replacement. Explicit replacement produces a verified rollback point. Simulated interruption resumes or restores the previous data and files. |
 | Mixed Caddy and BaoTa static hosting | Only opted-in routes are applied. BaoTa receives the real WebUI document root. Both sites use configured addresses. |
@@ -117,6 +127,6 @@ A completion receipt records the operation, exact selected versions, data verifi
 ## Implementation boundaries
 
 * Existing CB seams include bootstrap plan/run, scoped orchestration preflight/run, authenticated Tinyvisor control, panel guard, and read-only discovery/import. The legacy bootstrap requires six public URLs and provisions fixed service sets. It needs a selected-service path for this flow.
-* The WebUI's current completion marker accepts an imported project or successful historical run. The new operation needs a branch-specific receipt. The legacy wizard persists bootstrap inputs to localStorage. A migration must clear historical password fields.
+* The WebUI's current completion marker accepts an imported project or successful historical run. The new operation needs a branch-specific receipt. Wizard preferences persist locally. On reading an older draft, remove stored database and Redis passwords.
 * Armorial WebUI currently has no root deploy-manifest.yaml in this workspace. Supply a base static release and service metadata. SDK-bearing producers must publish the capability alongside each version.
-* Add the instance and backup schema, staged import, restore journal, supervisor provisioning, per-site activation, selected-service config rendering and receipt contracts to the appropriate owners. Preserve existing APIs for current callers. Register public API changes and stable errors in MC-Contract before wiring the panel.
+* Implement the v1 instance schema in the staged importer and add the restore journal, supervisor provisioning, per-site activation, selected-service config rendering and receipt contracts to the appropriate owners. Preserve existing APIs for current callers. Register public API changes and stable errors in MC-Contract before wiring the panel.
