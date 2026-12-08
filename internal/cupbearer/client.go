@@ -34,7 +34,10 @@ type UpstreamError struct {
 	// message_params，如 distribution 信封），代理层原样透传。
 	MessageCode   string
 	MessageParams map[string]any
-	Data          json.RawMessage
+	// Params 是上游顶层 code 的插值参数（bootstrap 信封的 code+params 伴生，
+	// handlers_bootstrap.go 全部响应），代理层原样透传。
+	Params map[string]any
+	Data   json.RawMessage
 }
 
 func (e *UpstreamError) Error() string {
@@ -291,11 +294,13 @@ func (c *Client) doRawWithAuthorization(ctx context.Context, method, path string
 			Data          json.RawMessage `json:"data"`
 			MessageCode   string          `json:"message_code"`
 			MessageParams map[string]any  `json:"message_params"`
+			Params        map[string]any  `json:"params"`
 		}
 		if err := json.Unmarshal(raw, &envelope); err == nil {
 			uerr.Data = envelope.Data
 			uerr.MessageCode = envelope.MessageCode
 			uerr.MessageParams = envelope.MessageParams
+			uerr.Params = envelope.Params
 		}
 		return nil, uerr
 	}

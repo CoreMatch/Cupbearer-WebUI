@@ -105,6 +105,11 @@ func writeUpstreamError(c *gin.Context, uerr *cupbearer.UpstreamError) {
 			payload["message_params"] = uerr.MessageParams
 		}
 	}
+	// bootstrap 信封的顶层 code 带配套 params（重建信封时原样透传，
+	// 前端 failureFromEnvelope 按 code+params 插值本地化）。
+	if len(uerr.Params) > 0 {
+		payload["params"] = uerr.Params
+	}
 	if len(uerr.Data) > 0 {
 		payload["data"] = json.RawMessage(uerr.Data)
 	}
