@@ -549,5 +549,58 @@
     "manifestImportedNotice": "Batch-imported {{n}} read-only project(s) from deploy-manifest.yaml{{skipped}}. Original service directories and processes were untouched.",
     "skippedSuffix": ", skipping {{n}} unsafe or invalid manifest(s): {{items}}",
     "skippedItem": "{{name}} ({{reason}})"
+  },
+  "sourceStep": {
+    "readFailed": "Unable to read manifest status",
+    "readFailedHint": "If it says orchestration disabled: enable orchestration in the Cupbearer config.yaml and restart, then rerun the self-check step.",
+    "noManifests": "No project manifests at all — deployment is impossible",
+    "manifestInvalid": "Manifest validation failed — Cupbearer will refuse every run",
+    "manifestExplain": "Every project repository root needs a deploy-manifest.yaml. The schema lives in Armorial Cupbearer internal/manifest (see knowledge/0002); existing repositories' manifests are your examples. The skeleton generator below produces a starting point — place it in a project directory under a scan root:",
+    "noScanRoots": "(no manifests available to infer scan roots — see orchestration.scan_roots in the Cupbearer config)",
+    "declaredTitle": "Declared artifact sources",
+    "colProject": "Project",
+    "colManager": "Managed by",
+    "colSource": "Artifact source",
+    "colManifest": "Manifest file",
+    "kindExternal": "External dependency (no artifact)",
+    "kindPlugin": "Plugin (registry only)",
+    "undeclared": "Undeclared",
+    "emptyList": "No manifests yet. Generate the first one below.",
+    "guideTitle": "The four sources and their prerequisites",
+    "containerPathHint": "You chose the container path: bare-metal sources are for reference only — what matters is the container image reference (last card).",
+    "validationErrors": "Validation errors ({{n}})",
+    "validationWarnings": "Validation warnings ({{n}})",
+    "skeletonTitle": "Manifest skeleton generator (new projects / missing fields)",
+    "fieldProject": "Project name (repository directory)",
+    "fieldPort": "HTTP port",
+    "fieldInstallRoot": "Install root (parent of version directories)",
+    "fieldBinary": "Binary name",
+    "fieldLocalPath": "local_path artifact location (with .sha256 companion)",
+    "copied": "Copied",
+    "copy": "Copy skeleton",
+    "placeHint": "Placement: <project repo root>/deploy-manifest.yaml{{roots}}; then return to the self-check step to re-verify.",
+    "placeScanRoots": " (scan roots: {{list}})",
+    "guide": {
+      "localPath": {
+        "source": "local_path",
+        "when": "A built binary already exists on this machine (most common cold start)",
+        "prereq": "baremetal.artifact.local_path in the manifest points at the file itself; a same-named .sha256 sidecar file (sha256sum format) is required in the same directory. Release naming convention: <project>-linux-amd64 + .sha256."
+      },
+      "ciRelease": {
+        "source": "ci_release",
+        "when": "Pull assets from a GitHub Release (implemented, not enabled in this phase)",
+        "prereq": "The repository must publish a Release with assets named per the hard convention; a github_token can be set in the credentials file."
+      },
+      "grail": {
+        "source": "grail",
+        "when": "Via Grail distribution (signed manifests + digest streaming)",
+        "prereq": "A Grail origin/mirror must be present with this project's release published; the manifest declares grail: {base_url, project, channel, version, platform}; the Cupbearer credentials file pins the Grail root key."
+      },
+      "containerImage": {
+        "source": "Container image (container path)",
+        "when": "Container orchestration: the image is the version",
+        "prereq": "The manifest's container section declares a published image reference (digest preferred: repo@sha256:<manifest list digest>); the template (deploy/docker-compose.yml) has a service of the same name."
+      }
+    }
   }
 }

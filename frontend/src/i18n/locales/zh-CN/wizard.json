@@ -549,5 +549,58 @@
     "manifestImportedNotice": "已从 deploy-manifest.yaml 批量导入 {{n}} 个只读项目{{skipped}}。原服务目录与进程均未改动。",
     "skippedSuffix": "；跳过 {{n}} 个不安全或无效清单：{{items}}",
     "skippedItem": "{{name}}（{{reason}}）"
+  },
+  "sourceStep": {
+    "readFailed": "无法读取清单状态",
+    "readFailedHint": "若提示 orchestration disabled：先在 Cupbearer config.yaml 启用编排并重启，再回到上一步自检。",
+    "noManifests": "没有任何项目清单——部署无从谈起",
+    "manifestInvalid": "清单校验有错误——Cupbearer 会拒绝一切运行",
+    "manifestExplain": "每个项目仓库根目录需要一份 deploy-manifest.yaml。schema 在 Armorial Cupbearer internal/manifest（knowledge/0002 有说明），现有仓库的清单就是示例。下方骨架生成器可以产出一份起点；把它放到扫描根下的项目目录里：",
+    "noScanRoots": "（当前无清单可推断扫描根，见 Cupbearer 配置的 orchestration.scan_roots）",
+    "declaredTitle": "已声明的产物来源",
+    "colProject": "项目",
+    "colManager": "管理归属",
+    "colSource": "产物来源",
+    "colManifest": "清单文件",
+    "kindExternal": "外部依赖（无产物）",
+    "kindPlugin": "插件（另行登记）",
+    "undeclared": "未声明",
+    "emptyList": "尚无清单。用下方骨架生成第一份。",
+    "guideTitle": "四种来源与各自的前置条件",
+    "containerPathHint": "你选的是容器路径：裸金属产物来源仅供对照，真正需要的是容器镜像引用（最后一张卡）。",
+    "validationErrors": "校验分项错误（{{n}}）",
+    "validationWarnings": "校验警告（{{n}}）",
+    "skeletonTitle": "清单骨架生成器（新项目 / 修正缺字段时用）",
+    "fieldProject": "项目名（仓库目录名）",
+    "fieldPort": "HTTP 端口",
+    "fieldInstallRoot": "安装根（版本目录的父目录）",
+    "fieldBinary": "二进制名",
+    "fieldLocalPath": "local_path 产物位置（含 .sha256 旁路）",
+    "copied": "已复制",
+    "copy": "复制骨架",
+    "placeHint": "落位：<项目仓库根目录>/deploy-manifest.yaml{{roots}}；保存后回到自检步骤复查。",
+    "placeScanRoots": "（扫描根：{{list}}）",
+    "guide": {
+      "localPath": {
+        "source": "local_path",
+        "when": "本机已有构建好的二进制（空白环境起步最常用）",
+        "prereq": "清单 baremetal.artifact.local_path 指向文件本身；同目录必须有同名 .sha256 旁路校验文件（sha256sum 格式）。发布命名约定：<项目名>-linux-amd64 + .sha256。"
+      },
+      "ciRelease": {
+        "source": "ci_release",
+        "when": "从 GitHub Release 拉资产（本阶段未启用，仅已实现）",
+        "prereq": "需要仓库发布 Release 且资产按硬约定命名；凭据文件可配 github_token。"
+      },
+      "grail": {
+        "source": "grail",
+        "when": "走 Grail 分发（签名清单 + 摘要流式取件）",
+        "prereq": "Grail 原站/镜像在场并已发布该项目的 release；清单声明 grail: {base_url, project, channel, version, platform}；Cupbearer 凭据文件钉住 Grail 根公钥。"
+      },
+      "containerImage": {
+        "source": "容器镜像（容器路径）",
+        "when": "容器编排：镜像即版本",
+        "prereq": "清单 container 段声明已发布镜像引用（digest 优先：repo@sha256:<manifest list digest>）；模板（deploy/docker-compose.yml）有同名服务。"
+      }
+    }
   }
 }
