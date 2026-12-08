@@ -264,8 +264,9 @@ export type UpstreamErrorData = {
   error_messages?: BackendMessage[];
   preflight?: PreflightReport;
   rejections?: ManagerGateRejection[];
-  // 初始化向导：逐项字段人话错误（必填缺失当场拦截）。
-  field_errors?: { field: string; message: string }[];
+  // 初始化向导：逐项字段人话错误（必填缺失当场拦截）。message 的
+  // i18n 结构化伴生随 FieldError 一起下发（bootstrap_validate_ 前缀）。
+  field_errors?: { field: string; message: string; code?: string; params?: Record<string, unknown> }[];
   // 设置域 400 信封：InvalidInputError 的结构化文案（code + params + 回退 text）。
   message?: BackendMessage;
   // 设置域 409（settings_blocked）：未解决的阻断项（结构化文案）。
@@ -281,6 +282,8 @@ export type ApiFailure = {
   status: number;
   message: string;
   code?: string;
+  // bootstrap 信封的顶层插值参数（与 code 配套；代理层原样透传）。
+  params?: Record<string, unknown>;
   // 上游 i18n 伴生（distribution / webui status / orchestration 拒绝等）：
   // 顶层 message_code/message_params，failureFromEnvelope 优先按它本地化。
   message_code?: string;
@@ -309,7 +312,7 @@ export function describeApiError(err: unknown): string {
       return i18n.t(`errors:${code}`, {
         defaultValue: message,
         ns: "errors",
-        ...(message_params ?? err.failure.data?.params ?? {}),
+        ...(message_params ?? err.failure.params ?? err.failure.data?.params ?? {}),
       });
     }
     return message;
@@ -367,12 +370,15 @@ export function detailText(
 // 失败信封 → ApiError：message 在进入界面文案链路前就按结构化码本地化
 //（catch 处直接读 err.message 的既有写法因此自动获得翻译）。本地化优先级：
 // 顶层 message_code/message_params（dist_/panel_ 伴生，可带参数插值）
-// > 注册表 code（errors:<code>）> data.code/params（discovery 校验拒绝把
-// 结构化码放进 data 段）> 回退后端原文。
+// > 注册表 code（errors:<code>，bootstrap 信封的顶层 code 附带 params 插值）
+// > data.code/params（discovery 校验拒绝把结构化码放进 data 段）
+// > 回退后端原文。
 function failureFromEnvelope(
   body: {
     message?: string;
     code?: string;
+    // bootstrap 信封：与顶层 code 配套的插值参数（handlers_bootstrap.go）。
+    params?: Record<string, unknown>;
     message_code?: string;
     message_params?: Record<string, unknown>;
     upstream_status?: number;
@@ -390,7 +396,11 @@ function failureFromEnvelope(
       ...(body.message_params ?? {}),
     });
   } else if (body.code) {
-    message = i18n.t(`errors:${body.code}`, { defaultValue: raw, ns: "errors" });
+    message = i18n.t(`errors:${body.code}`, {
+      defaultValue: raw,
+      ns: "errors",
+      ...(body.params ?? {}),
+    });
   } else if (data?.code) {
     message = i18n.t(`errors:${data.code}`, {
       defaultValue: raw,
@@ -402,6 +412,7 @@ function failureFromEnvelope(
     status,
     message,
     code: body.code || data?.code,
+    params: body.params,
     message_code: body.message_code,
     message_params: body.message_params,
     upstream_status: body.upstream_status,
@@ -421,6 +432,7 @@ export async function requestEnvelope<T>(path: string, init?: RequestInit): Prom
     success?: boolean;
     message?: string;
     code?: string;
+    params?: Record<string, unknown>;
     message_code?: string;
     message_params?: Record<string, unknown>;
     upstream_status?: number;
@@ -497,6 +509,9 @@ export type BootstrapInfraInstance = {
   data_volume?: string;
   healthy: boolean;
   detail?: string;
+  // detail 的 i18n 结构化伴生（bootstrap_infra_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
 };
 
 export type BootstrapInfra = {
@@ -519,10 +534,30 @@ export type BootstrapStatus = {
     config_files: Record<string, string>;
     baremetal_outputs: Record<string, string>;
   };
-  webui: { mode: string; address?: string; pid?: number; healthy?: boolean; detail?: string };
+  webui: {
+    mode: string;
+    address?: string;
+    pid?: number;
+    healthy?: boolean;
+    detail?: string;
+    // detail 的 i18n 结构化伴生（bootstrap_webui_not_wired 等）。
+    detail_code?: string;
+    detail_params?: Record<string, unknown>;
+  };
 };
 
-export type PlanItem = { step: string; action: string; target: string; detail: string };
+export type PlanItem = {
+  step: string;
+  action: string;
+  target: string;
+  // target 的 i18n 伴生（仅占位标签有码，如 bootstrap_plan_target_*）。
+  target_code?: string;
+  target_params?: Record<string, unknown>;
+  detail: string;
+  // detail 的 i18n 结构化伴生（bootstrap_plan_ / bootstrap_step_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
+};
 
 export type BootstrapPlan = { items: PlanItem[]; secrets: Record<string, string> };
 
@@ -536,6 +571,11 @@ export type CredentialHint = {
   source: "managed_container_env" | "bootstrap_state" | "env_file" | "historical" | "none";
   value?: string;
   provenance?: string;
+  // provenance / detail 的 i18n 结构化伴生（bootstrap_hint_ 前缀）。
+  provenance_code?: string;
+  provenance_params?: Record<string, unknown>;
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
   candidates_checked: number;
   detail: string;
 };
@@ -545,7 +585,15 @@ export type CredentialHintsReport = {
   hints: CredentialHint[];
 };
 
-export type BootstrapStep = { name: string; status: string; detail?: string; updated_at: string };
+export type BootstrapStep = {
+  name: string;
+  status: string;
+  detail?: string;
+  // detail 的 i18n 结构化伴生（bootstrap_step_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
+  updated_at: string;
+};
 
 export type BootstrapRun = {
   id: string;
@@ -555,6 +603,8 @@ export type BootstrapRun = {
   step_order: string[];
   secrets?: Record<string, string>;
   notes?: string[];
+  // 与 notes 同序的结构化文案（bootstrap_step_ 前缀）。
+  note_messages?: BackendMessage[];
   started_at: string;
   finished_at?: string;
 };
@@ -1097,6 +1147,7 @@ async function requestFormEnvelope<T>(path: string, form: FormData): Promise<T> 
     success?: boolean;
     message?: string;
     code?: string;
+    params?: Record<string, unknown>;
     message_code?: string;
     message_params?: Record<string, unknown>;
     upstream_status?: number;

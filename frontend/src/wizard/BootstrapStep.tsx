@@ -17,6 +17,8 @@ import {
 import {
   api,
   ApiError,
+  detailText,
+  pairedMessages,
   type BootstrapInfra,
   type BootstrapInfraInstance,
   type BootstrapPlan,
@@ -79,8 +81,11 @@ function classifyUrl(value: string): "empty" | "invalid" | "local" | "public" {
   }
 }
 
-// 后端分项校验错误（数据，原文渲染）：有则逐字段展示，无则回落整条错误。
-function extractFieldErrors(err: unknown): { field: string; message: string }[] {
+// 后端分项校验错误（数据）：有则逐字段展示，无则回落整条错误。message 带
+// bootstrap_validate_ 伴生码时走 errors 字典，缺登记回退中文原文。
+type FieldErrorItem = { field: string; message: string; code?: string; params?: Record<string, unknown> };
+
+function extractFieldErrors(err: unknown): FieldErrorItem[] {
   if (err instanceof ApiError) {
     return err.failure.data?.field_errors ?? [];
   }
@@ -105,7 +110,7 @@ function CredentialHintNote({ hint, currentValue }: { hint?: CredentialHint; cur
           {hint.provenance
             ? t("bootstrap.sourceWithProvenance", {
                 source: t(`bootstrap.source.${sourceKey(hint.source)}`, { defaultValue: hint.source }),
-                provenance: hint.provenance,
+                provenance: detailText(hint.provenance, hint.provenance_code, hint.provenance_params),
               })
             : t("bootstrap.sourceLine", {
                 source: t(`bootstrap.source.${sourceKey(hint.source)}`, { defaultValue: hint.source }),
@@ -115,7 +120,11 @@ function CredentialHintNote({ hint, currentValue }: { hint?: CredentialHint; cur
     );
   }
   if (!hint.found && !currentValue.trim()) {
-    return <div className="mt-1 text-xs text-ink-muted">{hint.detail}</div>;
+    return (
+      <div className="mt-1 text-xs text-ink-muted">
+        {detailText(hint.detail, hint.detail_code, hint.detail_params)}
+      </div>
+    );
   }
   return null;
 }
@@ -234,19 +243,24 @@ function InfraCard({
         ) : (
           <div>{t("bootstrap.infraMissing")}</div>
         )}
-        {inst.detail ? <div className="text-ink-faint">{inst.detail}</div> : null}
+        {inst.detail ? (
+          <div className="text-ink-faint">{detailText(inst.detail, inst.detail_code, inst.detail_params)}</div>
+        ) : null}
         {hint ? (
           hint.found && hint.value ? (
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ok">{t("bootstrap.infraCredentialFound")}</Badge>
               <span>
                 {hint.provenance
-                  ? t("bootstrap.sourceWithProvenance", { source: sourceLabel, provenance: hint.provenance })
+                  ? t("bootstrap.sourceWithProvenance", {
+                      source: sourceLabel,
+                      provenance: detailText(hint.provenance, hint.provenance_code, hint.provenance_params),
+                    })
                   : t("bootstrap.sourceLine", { source: sourceLabel })}
               </span>
             </div>
           ) : (
-            <div>{hint.detail}</div>
+            <div>{detailText(hint.detail, hint.detail_code, hint.detail_params)}</div>
           )
         ) : null}
       </Inset>
@@ -273,7 +287,7 @@ export default function BootstrapStep({
   // 校验只存"错在哪一类"，渲染时再取词，切语言不会留下旧语言的提示。
   const [urlErrors, setUrlErrors] = useState<Record<string, "required" | "invalid">>({});
   const [policyError, setPolicyError] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<{ field: string; message: string }[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrorItem[]>([]);
   const [plan, setPlan] = useState<BootstrapPlan | null>(null);
   const [run, setRun] = useState<BootstrapRun | null>(null);
   const [busy, setBusy] = useState<"plan" | "run" | null>(null);
@@ -600,7 +614,11 @@ export default function BootstrapStep({
                     source: t(`bootstrap.source.${sourceKey(appUserHint.source)}`, {
                       defaultValue: appUserHint.source,
                     }),
-                    provenance: appUserHint.provenance,
+                    provenance: detailText(
+                      appUserHint.provenance,
+                      appUserHint.provenance_code,
+                      appUserHint.provenance_params
+                    ),
                   })
                 : t("bootstrap.prefillFound", {
                     account: appUserHint.account ?? "",
@@ -611,7 +629,9 @@ export default function BootstrapStep({
             </span>
           </p>
         ) : appUserHint && !appUserHint.found ? (
-          <p className="mb-3 text-sm text-ink-faint">{appUserHint.detail}</p>
+          <p className="mb-3 text-sm text-ink-faint">
+            {detailText(appUserHint.detail, appUserHint.detail_code, appUserHint.detail_params)}
+          </p>
         ) : null}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {DB_POLICY_IDS.map((id) => {
@@ -848,7 +868,10 @@ export default function BootstrapStep({
                 <Trans
                   ns="wizard"
                   i18nKey="bootstrap.fieldErrorLine"
-                  values={{ field: e.field, message: e.message }}
+                  values={{
+                    field: e.field,
+                    message: detailText(e.message, e.code, e.params),
+                  }}
                   components={{ code: <code /> }}
                 />
               </li>
@@ -866,8 +889,8 @@ export default function BootstrapStep({
                 <div key={i} className="flex items-start gap-2 text-sm">
                   <Badge tone={actionTone(item.action)}>{item.action}</Badge>
                   <span className="text-ink-faint">[{item.step}]</span>
-                  <span className="text-ink">{item.target}</span>
-                  <span className="text-ink-muted">{item.detail}</span>
+                  <span className="text-ink">{detailText(item.target, item.target_code, item.target_params)}</span>
+                  <span className="text-ink-muted">{detailText(item.detail, item.detail_code, item.detail_params)}</span>
                 </div>
               ))}
             </div>
@@ -896,14 +919,14 @@ export default function BootstrapStep({
                   <div key={name} className="flex items-start gap-2 text-sm">
                     <Badge tone={stepTone(step.status)}>{step.status}</Badge>
                     <span className="font-semibold text-ink">{name}</span>
-                    <span className="text-ink-muted">{step.detail}</span>
+                    <span className="text-ink-muted">{detailText(step.detail, step.detail_code, step.detail_params)}</span>
                   </div>
                 );
               })}
             </div>
-            {run.notes && run.notes.length > 0 ? (
+            {(run.notes?.length ?? 0) > 0 ? (
               <Inset className="mt-3 space-y-1 px-4 py-3 text-sm text-ink-muted">
-                {run.notes.map((n, i) => (
+                {pairedMessages(run.notes, run.note_messages).map((n, i) => (
                   <div key={i}>{n}</div>
                 ))}
               </Inset>

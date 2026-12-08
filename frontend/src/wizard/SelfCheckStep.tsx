@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Panel, Spinner, type BadgeTone } from "@ha/ui";
-import { api, ApiError, processManagerLabel, processManagers } from "../api";
+import { api, ApiError, detailText, processManagerLabel, processManagers } from "../api";
 import type { DeployPath } from "./state";
 
 // 第 2 步：环境与依赖自检。聚合现有只读端点（healthz / bootstrap status /
@@ -101,7 +101,10 @@ export default function SelfCheckStep({
             ? { key: "selfCheck.webuiModeAddress", params: { mode: mv.mode, address: mv.address } }
             : { text: mv.mode }
           : mv.detail
-            ? { key: "selfCheck.webuiModeDetail", params: { mode: mv.mode, detail: mv.detail } }
+            ? {
+                key: "selfCheck.webuiModeDetail",
+                params: { mode: mv.mode, detail: detailText(mv.detail, mv.detail_code, mv.detail_params) },
+              }
             : { text: mv.mode },
         nextAction: mv.mode === "unavailable" ? { key: "selfCheck.webuiFix" } : undefined,
       });
