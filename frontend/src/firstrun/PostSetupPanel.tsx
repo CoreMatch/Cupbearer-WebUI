@@ -10,7 +10,7 @@
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Panel } from "@ha/ui";
 import { hostingOwnerLabel, sdkCapabilityLabel, sdkCapabilityTone } from "./ServiceSelectionList";
-import type { PostSetupOverview, PostSetupPendingItem } from "../api";
+import { messageText, type PostSetupOverview, type PostSetupPendingItem } from "../api";
 
 export type PostSetupPanelProps = {
   overview: PostSetupOverview;
@@ -59,8 +59,8 @@ export function PostSetupPanel({ overview, onRemedy, busyRemedy = null }: PostSe
             {overview.pending_items.map((item, index) => (
               <li key={`${item.kind}-${item.operation_id ?? ""}-${index}`} className="flex flex-wrap items-start gap-2 border-b border-edge pb-2 last:border-b-0 last:pb-0">
                 <Badge tone={ITEM_TONE[item.kind] ?? "neutral"}>{remedyLabel(item)}</Badge>
-                <span className="text-sm text-ink">{item.title}</span>
-                {item.detail ? <span className="w-full text-xs text-ink-muted">{item.detail}</span> : null}
+                <span className="text-sm text-ink">{messageText(item.title)}</span>
+                {item.detail ? <span className="w-full text-xs text-ink-muted">{messageText(item.detail)}</span> : null}
                 {item.operation_id ? <span className="font-mono text-xs text-ink-faint">{item.operation_id}</span> : null}
                 {onRemedy ? (
                   <Button variant="outline" size="sm" className="ml-auto" disabled={Boolean(busyRemedy)} onClick={() => onRemedy(item)}>
@@ -181,7 +181,7 @@ export function PostSetupPanel({ overview, onRemedy, busyRemedy = null }: PostSe
         </p>
       </Panel>
 
-      {overview.note ? <p className="text-xs text-ink-faint">{overview.note}</p> : null}
+      {overview.note ? <p className="text-xs text-ink-faint">{messageText(overview.note)}</p> : null}
     </div>
   );
 }

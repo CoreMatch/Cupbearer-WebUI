@@ -14,7 +14,7 @@ import { Badge, Banner, Button, Inset, Panel } from "@ha/ui";
 import { CircleCheck, Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import i18n from "../i18n";
 import { hostingOwnerLabel } from "./ServiceSelectionList";
-import { verifyOperationHomepage } from "../api";
+import { messageText, verifyOperationHomepage } from "../api";
 import type { HomepageVerification } from "../api";
 import type { OperationKind, OperationMode, Receipt } from "../api";
 
@@ -177,7 +177,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
                 <Badge tone="warn">
                   {gap.project === "ha-webui-sdkhandler" ? t("receipt.missingSdkHandler") : t("receipt.missingComponent")}
                 </Badge>
-                <span className="text-ink-muted">{gap.reason}</span>
+                <span className="text-ink-muted">{messageText(gap.reason)}</span>
               </div>
             ))}
           </div>

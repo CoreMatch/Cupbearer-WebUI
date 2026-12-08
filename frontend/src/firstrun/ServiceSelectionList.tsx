@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, Inset, Panel, type BadgeTone } from "@ha/ui";
 import { Globe, KeyRound, Lock, Server, TriangleAlert } from "lucide-react";
 import i18n from "../i18n";
+import { messageText } from "../api";
 import type { HostingOwner, Listener, SDKCapability, ServiceSelection } from "../api";
 
 export type ServiceSelectionListProps = {
@@ -147,7 +148,7 @@ export function ServiceSelectionList({ selections, onToggle }: ServiceSelectionL
                 <Lock size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-gold" aria-hidden />
                 <span>
                   <span className="font-semibold text-ink">{t("services.lockWhy")}</span>
-                  {item.lock_reason || t("services.lockWhyDefault")}
+                  {messageText(item.lock_reason) || t("services.lockWhyDefault")}
                 </span>
               </div>
             ) : null}

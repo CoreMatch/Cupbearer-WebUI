@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Field, Inset, Input, Panel, Select, Spinner } from "@ha/ui";
-import { api, ApiError } from "../api";
+import { api, ApiError, messageText } from "../api";
 import { PreviewPanel, ReceiptView, ServiceSelectionList, LedgerView } from "../firstrun";
 import type { LedgerData } from "../api";
 import type {
@@ -283,8 +283,8 @@ export function ServicesStep({
           </div>
           <ul className="mt-2 space-y-1">
             {blockers.map((blocker, index) => (
-              <li key={`${blocker}-${index}`} className="break-words text-sm text-danger">
-                {blocker}
+              <li key={`${blocker.code ?? "blocker"}-${index}`} className="break-words text-sm text-danger">
+                {messageText(blocker)}
               </li>
             ))}
           </ul>
@@ -928,9 +928,12 @@ export function ReviewStep({
             <div className="mt-3 text-sm text-warn">
               <div className="font-semibold">{t("review.pendingTitle", { n: applied.pending_actions.length })}</div>
               <ul className="mt-1 list-disc space-y-1 pl-5">
-                {applied.pending_actions.map((action) => (
-                  <li key={action}>{action}</li>
-                ))}
+                {applied.pending_actions.map((action, index) => {
+                  const text = messageText(action);
+                  return (
+                    <li key={`${action.code ?? "action"}-${index}`}>{text}</li>
+                  );
+                })}
               </ul>
             </div>
           ) : null}

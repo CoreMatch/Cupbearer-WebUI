@@ -95,7 +95,7 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
   // 需要回到对应步骤做的（续跑、编辑设置）只负责导航，不伪造执行。
   function handleRemedy(item: PostSetupPendingItem) {
     const opId = item.operation_id ?? "";
-    const key = `${item.kind}-${item.title}`;
+    const key = `${item.kind}-${item.title.code ?? item.title.text ?? ""}`;
     switch (item.remedy) {
       case "complete_draft":
         if (!opId) return;

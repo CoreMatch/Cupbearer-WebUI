@@ -27,6 +27,7 @@ import {
   ApiError,
   isDeployable,
   managerLabel,
+  messageText,
   processManagerLabel,
   processManagers,
   type ApiFailure,
@@ -252,7 +253,7 @@ function ErrorPayload({ failure }: { failure: ApiFailure }) {
             {data!.rejections!.map((rejection) => (
               <li key={rejection.project}>
                 <span className="font-mono text-ink">{rejection.project}</span>
-                <span className="text-warn"> — {rejection.reason}</span>
+                <span className="text-warn"> — {messageText(rejection.reason)}</span>
               </li>
             ))}
           </ul>

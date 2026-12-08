@@ -20,6 +20,7 @@
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Panel } from "@ha/ui";
 import { RotateCcw } from "lucide-react";
+import { messageText } from "../api";
 import type { ContainerEnvironment, ContainerPlan } from "../api";
 
 export type ContainerPlanViewProps = {
@@ -63,8 +64,8 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
               {env.docker_ok ? <Badge tone="ok">{t("container.dockerOk")}</Badge> : <Badge tone="warn">{t("container.dockerUnreachable")}</Badge>}
               {env.compose_ok ? <Badge tone="ok">{t("container.composeOk")}</Badge> : <Badge tone="warn">{t("container.composeUnavailable")}</Badge>}
             </div>
-            {!env.docker_ok && env.docker_detail ? <p className="text-xs text-warn">{t("container.dockerFailDetail", { detail: env.docker_detail })}</p> : null}
-            {env.docker_ok && !env.compose_ok && env.compose_detail ? <p className="text-xs text-warn">{env.compose_detail}</p> : null}
+            {!env.docker_ok && env.docker_detail ? <p className="text-xs text-warn">{t("container.dockerFailDetail", { detail: messageText(env.docker_detail) })}</p> : null}
+            {env.docker_ok && !env.compose_ok && env.compose_detail ? <p className="text-xs text-warn">{messageText(env.compose_detail)}</p> : null}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-ink-muted">{t("container.projectName")}</span>
               <span className="font-mono text-xs text-ink">{env.project_name}</span>
@@ -94,7 +95,7 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs text-ink">{row.project}</span>
                     <span className="text-xs text-ink-muted">{row.version || t("shared.versionUnrecorded")}</span>
-                    <Badge tone="neutral">{row.reason}</Badge>
+                    <Badge tone="neutral">{messageText(row.reason)}</Badge>
                     {row.architecture ? <Badge tone="info">{row.architecture}</Badge> : null}
                     {row.base_webui ? <Badge tone="accent">{t("container.baseWebui")}</Badge> : null}
                     {row.blocked ? <Badge tone="warn">{t("container.blocked")}</Badge> : <Badge tone="ok">{t("container.imageReady")}</Badge>}
@@ -106,7 +107,7 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
                         {row.digest ? <span className="font-mono"> · {t("container.imageDigest", { digest: row.digest })}</span> : null}
                       </>
                     ) : (
-                      row.block_reason ?? t("container.imagePending")
+                      row.block_reason ? messageText(row.block_reason) : t("container.imagePending")
                     )}
                     {row.hosting_destination ? <span className="ml-2">{t("container.hostingDest")} <span className="font-mono">{row.hosting_destination}</span></span> : null}
                   </div>
@@ -185,7 +186,7 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
             {plan.blockers.length > 0 ? (
               <ul className="mt-2 space-y-1 text-xs text-warn">
                 {plan.blockers.map((b, index) => (
-                  <li key={`${b}-${index}`}>{t("container.blockerLine", { item: b })}</li>
+                  <li key={`${b.code ?? "blocker"}-${index}`}>{t("container.blockerLine", { item: messageText(b) })}</li>
                 ))}
               </ul>
             ) : (
@@ -195,7 +196,7 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
               <Button variant="outline" disabled>
                 {plan.apply_enabled ? t("container.applyButton") : t("container.applyButtonPending")}
               </Button>
-              {plan.apply_note ? <span className="text-xs text-ink-faint">{plan.apply_note}</span> : null}
+              {plan.apply_note ? <span className="text-xs text-ink-faint">{messageText(plan.apply_note)}</span> : null}
             </div>
           </Panel>
 
@@ -203,7 +204,7 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
           <Panel className="px-5 py-4">
             <h3 className="text-base font-bold text-ink">{t("container.runTitle")}</h3>
             <p className="mt-1 text-sm text-ink-muted">
-              {plan.run_steps_note ?? t("container.runStepsDefault")}
+              {plan.run_steps_note ? messageText(plan.run_steps_note) : t("container.runStepsDefault")}
             </p>
           </Panel>
         </>

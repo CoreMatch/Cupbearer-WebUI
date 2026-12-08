@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, Banner, Inset, Panel } from "@ha/ui";
 import { FieldSourceBadge } from "./FieldSourceBadge";
 import { ServiceSelectionList } from "./ServiceSelectionList";
+import { messageText } from "../api";
 import type { PlanFileChange, PreviewPlan } from "../api";
 
 export type PreviewPanelProps = {
@@ -78,7 +79,7 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-ink">{field.label}</span>
+                    <span className="text-sm font-semibold text-ink">{messageText(field.label)}</span>
                     <span className="break-all font-mono text-xs text-ink-faint">{field.path}</span>
                   </div>
                   <div className="mt-1 break-all font-mono text-sm text-ink">
@@ -93,7 +94,7 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
                 <div className="flex flex-wrap items-center gap-2">
                   {field.secret ? <Badge tone="gold">{t("preview.secretBadge")}</Badge> : null}
                   {field.secret && isRotating(field.path) ? <Badge tone="warn">{t("preview.rotationBadge")}</Badge> : null}
-                  <FieldSourceBadge source={field.source} origin={field.origin} />
+                  <FieldSourceBadge source={field.source} origin={field.origin_code ? messageText({ code: field.origin_code, text: field.origin }) : field.origin} />
                 </div>
               </div>
             ))}
@@ -192,8 +193,8 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
           </div>
           <ul className="mt-3 space-y-2">
             {blockers.map((blocker, index) => (
-              <li key={`${blocker}-${index}`} className="break-words text-sm text-danger">
-                {blocker}
+              <li key={`${blocker.code ?? "blocker"}-${index}`} className="break-words text-sm text-danger">
+                {messageText(blocker)}
               </li>
             ))}
           </ul>

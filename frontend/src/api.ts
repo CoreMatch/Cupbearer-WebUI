@@ -208,16 +208,21 @@ export type RunsList = {
 
 export type ManagerGateRejection = {
   project: string;
-  reason: string;
+  reason: BackendMessage;
 };
 
-// 后端失败响应可能携带的 data 段形态（分项错误 / 前置检查报告 / 闸门拒绝）。
+// 后端失败响应可能携带的 data 段形态（分项错误 / 前置检查报告 / 闸门拒绝 /
+// 结构化错误文案）。
 export type UpstreamErrorData = {
   errors?: string[];
   preflight?: PreflightReport;
   rejections?: ManagerGateRejection[];
   // 初始化向导：逐项字段人话错误（必填缺失当场拦截）。
   field_errors?: { field: string; message: string }[];
+  // 设置域 400 信封：InvalidInputError 的结构化文案（code + params + 回退 text）。
+  message?: BackendMessage;
+  // 设置域 409（settings_blocked）：未解决的阻断项（结构化文案）。
+  blockers?: BackendMessage[];
 };
 
 export type ApiFailure = {
@@ -675,15 +680,18 @@ export type ImportSourceKind =
 // 已解析字段的生效值与来源。
 export type ResolvedField = {
   path: string;
-  label: string;
+  // label 是界面展示名（结构化文案：code + params + 中文回退 text）。
+  label: BackendMessage;
   // Value 是生效值；secret 为真时后端只给掩码，不给明文。
   value?: string;
   // old_value 仅非密字段返回。
   old_value?: string;
   secret: boolean;
   source: FieldSource;
-  // origin 指出来源位置（文件路径或清单条目）。
+  // origin 指出来源位置（文件路径或清单条目；结构化时为中文回退文本）。
   origin?: string;
+  // origin_code 是 origin 为结构化文案时的机器键（如操作员显式编辑）。
+  origin_code?: string;
   // overridable 表示操作员是否可编辑该字段。
   overridable: boolean;
 };
@@ -721,8 +729,8 @@ export type ServiceSelection = {
   required: boolean;
   // locked 表示该条目被勾选并锁定（Core 与 Armorial WebUI 在新部署与整实例恢复中锁定）。
   locked: boolean;
-  // lock_reason 说明为何被锁定（规格要求可解释）。
-  lock_reason?: string;
+  // lock_reason 说明为何被锁定（结构化文案；规格要求可解释）。
+  lock_reason?: BackendMessage;
   // sdk 是声明的 SDK 身份（若有）。
   sdk?: string;
   sdk_capability: SDKCapability;
@@ -748,8 +756,8 @@ export type PreviewPlan = {
   changes: PlanFileChange[];
   consumers: string[];
   reloads: string[];
-  // blockers 为空表示可应用。
-  blockers: string[];
+  // blockers 为空表示可应用（结构化文案）。
+  blockers: BackendMessage[];
   // adoption_gaps 是采纳分支登记的接管缺口（规格 §Adoption gaps）。
   adoption_gaps?: MissingComponent[];
   // selections 是本次生效的服务集合快照。
@@ -759,7 +767,8 @@ export type PreviewPlan = {
 // 一个"已接管但组件缺失"的缺口条目。
 export type MissingComponent = {
   project: string;
-  reason: string;
+  // reason 说明缺口来源（结构化文案）。
+  reason: BackendMessage;
 };
 
 // 应用预览后的结果。
@@ -769,8 +778,8 @@ export type ApplyResult = {
   written_files?: string[];
   // inventory_only 表示零变更计划：只写清单，不动运行中的进程。
   inventory_only: boolean;
-  // pending_actions 是需要操作员手工完成的动作（如外部管理器的手工 reload）。
-  pending_actions?: string[];
+  // pending_actions 是需要操作员手工完成的动作（如外部管理器的手工 reload；结构化文案）。
+  pending_actions?: BackendMessage[];
   // adoption_gaps 是本次应用登记的接管缺口（仅采纳分支）。
   adoption_gaps?: MissingComponent[];
 };
@@ -939,7 +948,8 @@ export type SelectionResolveInput = {
 // 服务选择解析的结果。
 export type SelectionResolveResult = {
   selections: ServiceSelection[];
-  blockers: string[];
+  // blockers 是解析出的阻断项（结构化文案）。
+  blockers: BackendMessage[];
 };
 
 // 上传暂存结果。
@@ -1130,7 +1140,8 @@ export type CompleteDraftResult = {
   added: string[];
   still_missing: string[];
   selections: ServiceSelection[];
-  blockers: string[];
+  // blockers 是新集合的阻断项（结构化文案）。
+  blockers: BackendMessage[];
 };
 
 export async function createCompleteDraft(
@@ -1261,9 +1272,10 @@ export async function getRollbackPoints(id: string): Promise<RollbackPoint[]> {
 export type ContainerEnvironment = {
   host: string;
   docker_ok: boolean;
-  docker_detail?: string;
+  // docker_detail / compose_detail 是结构化文案（命令原始输出为回退 text）。
+  docker_detail?: BackendMessage;
   compose_ok: boolean;
-  compose_detail?: string;
+  compose_detail?: BackendMessage;
   project_name: string;
   project_name_valid: boolean;
   existing_containers?: string[];
@@ -1274,14 +1286,16 @@ export type ContainerEnvironment = {
 export type ContainerServiceRow = {
   project: string;
   version?: string;
-  reason: string;
+  // reason 是入选原因（结构化文案）。
+  reason: BackendMessage;
   architecture?: string;
   image?: string;
   digest?: string;
   base_webui?: boolean;
   hosting_destination?: string;
   blocked?: boolean;
-  block_reason?: string;
+  // block_reason 指回版本 / 父级选择的修复路径（结构化文案）。
+  block_reason?: BackendMessage;
 };
 
 export type ContainerListenerRow = {
@@ -1308,10 +1322,12 @@ export type ContainerPlan = {
   listeners: ContainerListenerRow[];
   mounts: ContainerMountRow[];
   external: { project: string; requirement?: string }[];
-  blockers: string[];
+  // blockers 是应用编排前必须解决的事项（结构化文案）。
+  blockers: BackendMessage[];
   apply_enabled: boolean;
-  apply_note?: string;
-  run_steps_note?: string;
+  // apply_note / run_steps_note 是结构化文案。
+  apply_note?: BackendMessage;
+  run_steps_note?: BackendMessage;
 };
 
 // 容器环境探针（重新检测 = 再调一次）。
@@ -1342,8 +1358,9 @@ export async function postContainerPlan(input: SettingsInput & { project_name: s
 
 export type PostSetupPendingItem = {
   kind: "missing_component" | "homepage_pending" | "external_credential_consumer" | "interrupted_run" | "blocker";
-  title: string;
-  detail?: string;
+  // title / detail 是结构化文案（detail 引用上游原文时为纯回退 text）。
+  title: BackendMessage;
+  detail?: BackendMessage;
   operation_id?: string;
   remedy: "complete_draft" | "verify_homepage" | "ledger_retry" | "edit_settings";
 };
@@ -1397,7 +1414,8 @@ export type PostSetupOverview = {
   sites: PostSetupSiteRow[];
   credentials: PostSetupCredentialRow[];
   runs: PostSetupRunRow[];
-  note?: string;
+  // note 说明读取边界与尚未接线的上游（结构化文案）。
+  note?: BackendMessage;
 };
 
 // 开荒后设置总览：打开页面只发生读取。

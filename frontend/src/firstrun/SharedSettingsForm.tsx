@@ -14,6 +14,7 @@ import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Input, Panel } from "@ha/ui";
 import { FieldSourceBadge } from "./FieldSourceBadge";
+import { messageText } from "../api";
 import type { FieldSource, ResolvedField } from "../api";
 
 export type SharedSettingsFormProps = {
@@ -154,10 +155,10 @@ export function SharedSettingsForm({
                   <Inset key={row.field.path} className="px-5 py-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-base font-semibold text-ink">{row.field.label}</div>
+                        <div className="text-base font-semibold text-ink">{messageText(row.field.label)}</div>
                         <div className="break-all font-mono text-xs text-ink-faint">{row.field.path}</div>
                       </div>
-                      <FieldSourceBadge source={row.source} origin={row.field.origin} />
+                      <FieldSourceBadge source={row.source} origin={row.field.origin_code ? messageText({ code: row.field.origin_code, text: row.field.origin }) : row.field.origin} />
                     </div>
 
                     {row.field.secret ? (
