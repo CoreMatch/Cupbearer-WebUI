@@ -3,8 +3,9 @@
 
 ## Status
 
-Accepted (2026-12-08, author-approved decisions). Frontend implementation
-landed; upstream HA-Cupbearer companion fields in progress (see Consequences).
+Accepted (2026-12-08, author-approved decisions). Fully landed 2026-12-09:
+frontend extraction, panel backend keying, upstream HA-Cupbearer companion
+fields, and this panel's consumption of them (see Follow-up below).
 
 ## Context
 
@@ -79,3 +80,41 @@ asked for i18n with these confirmed decisions:
 - Cross-references: 0008 (wizard/plain-language errors), 0009-0010 (spec
   texts the keyed codes were derived from), 0007 (proxy contract
   reconciliation — unchanged semantics, additive `code` fields only).
+
+## Follow-up (2026-12-09) — upstream keying + consumption (supersedes the
+"upstream still verbatim" consequence above)
+
+- Upstream HA-Cupbearer (compatible extension only; every Chinese string
+  stays verbatim): `models.Message{code,params,text}` companion pattern added
+  across validate/preflight (`validate_*`/`preflight_*`), discovery
+  (`discovery_*` arrays + `ValidationError.code/params` + `reason_code`),
+  orchestrator runs (`detail_code/detail_params`, `note_messages`),
+  distribution (`message_code/message_params`, node `code/params`, `dist_*`),
+  webuimanager (`panel_*`, wired into `/api/v1/deploy/webui`), bootstrap
+  (`bootstrap_*` ~181 codes incl. sub-code composition params), and deploy
+  refusal envelopes. Commits `e303c69`→`0b1682c`.
+- Panel proxy passes companions through: `writeRawPassthrough` keeps data
+  segments verbatim (redaction rewrites values, never drops keys);
+  `writeUpstreamError`/distribution branches now relay top-level
+  `message_code/message_params` and error `params` (commits `b48575e`,
+  `69608b5`).
+- Frontend: `errors` namespace grew 109 → 587 keys/language covering all
+  upstream code groups (zh = upstream original, en = translation; `dist_*`
+  originals are English so zh is translated there). `failureFromEnvelope`
+  localization priority: top-level `message_code` > registry `code` >
+  `data.code` > raw backend text. Render sites pair companion arrays by
+  index only when lengths match (`pairedMessages`), else fall back to raw
+  strings: orchestration preflight/runs/validation lists, wizard
+  SourceStep/PreflightStep/DiscoverySection, bootstrap first-run plan/steps/
+  hints (`BootstrapStep`, `SelfCheckStep`).
+- Known residuals: `panel_*` codes are dictionary-registered but no browser
+  path calls `/api/v1/deploy/webui` yet; en templates interpolate upstream
+  Chinese base text for sub-code composition params (accepted); a few
+  `discovery_*`/`bootstrap_*` entries interpolate one unused param to stay
+  faithful to source text; `hardBlocked()` still matches Chinese substring
+  (behavior logic, not display text).
+- Contract: MC-Contract `991d7b9` documents all companion fields
+  (ha-cupbearer.yaml 1.16.0, prefix-group registry rows in
+  docs/api/error-codes.md `e4a276e`). Production build smoke passed after
+  the whole batch (single ~850 kB chunk from statically imported locale
+  JSONs; acceptable).
