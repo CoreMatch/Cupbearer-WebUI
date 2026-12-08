@@ -254,7 +254,7 @@ export default function App() {
             <div className="mt-1">{sessionError}</div>
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadSession()}>
-            {t("session.retry", { ns: "common" })}
+            {t("retry", { ns: "common" })}
           </Button>
           <LanguageToggle />
         </Banner>
@@ -315,7 +315,7 @@ export default function App() {
               {t("setup.unknown")} {setupError}
             </div>
             <Button size="sm" variant="outline" onClick={() => void (setup ? finishSetup() : loadSetup())}>
-              {t("session.retry", { ns: "common" })}
+              {t("retry", { ns: "common" })}
             </Button>
           </Banner>
         ) : null}
