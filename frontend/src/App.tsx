@@ -136,6 +136,7 @@ export default function App() {
   const [view, setView] = useState<SetupView>("choose");
   const [importedCount, setImportedCount] = useState(0);
   const [setupNotice, setSetupNotice] = useState<string | null>(null);
+  const [headerActions, setHeaderActions] = useState<HTMLSpanElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
 
   // 键盘激活语义：焦点在面板内按钮/勾选框上时，Enter/Space 显式接管激活
@@ -276,7 +277,8 @@ export default function App() {
             </p>
             <h1 className="mt-1 text-3xl font-bold text-ink">Cupbearer 工作台</h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            <span className="contents" ref={setHeaderActions} />
             {session.auth_required ? (
               <>
                 <Badge tone="ok">已登录</Badge>
@@ -319,7 +321,7 @@ export default function App() {
             {!setup?.complete ? (
               <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>返回首次设置</Button>
             ) : null}
-            <OrchestrationView canOperate={session.authenticated} />
+            <OrchestrationView canOperate={session.authenticated} headerActions={headerActions} />
           </>
         ) : !setup ? (
           setupError ? <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button> : <Spinner />

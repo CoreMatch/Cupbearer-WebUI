@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import DeployVersionPicker from "./DeployVersionPicker";
 import DiscoverySection from "./wizard/DiscoverySection";
 import {
@@ -45,6 +46,7 @@ import {
 // 部署凭据由服务端持有，浏览器不接触。
 
 const GO_ZERO_TIME = "0001-01-01T00:00:00Z";
+const CUPBEARER_PROJECT = "ha-cupbearer";
 
 function formatTime(value?: string): string {
   if (!value || value === GO_ZERO_TIME) {
@@ -324,7 +326,10 @@ function runTypeLabel(type: string) {
   return "部署";
 }
 
-export default function OrchestrationView({ canOperate }: { canOperate: boolean }) {
+export default function OrchestrationView({ canOperate, headerActions }: {
+  canOperate: boolean;
+  headerActions: HTMLElement | null;
+}) {
   const [tab, setTab] = useState<WorkbenchTab>("services");
   const [importOpen, setImportOpen] = useState(false);
   const [manifests, setManifests] = useState<DeployManifests | null>(null);
@@ -498,7 +503,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
     setDeploySelection(project ? [project] : []);
     setTargetVersions({});
     setDeployDryRun(false);
-    setDeployAutoRollback(true);
+    setDeployAutoRollback(project !== CUPBEARER_PROJECT);
     setDeployScope(project ? "selected" : null);
     setDeployChannel(null);
     setDeployMode(mode);
@@ -523,6 +528,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
 
   const selectedDeployProjects = deployableProjects.filter((entry) => deploySelection.includes(entry.project));
   const upgradeEntry = selectedDeployProjects.find((entry) => entry.project === upgradeProject);
+  const selfUpdate = upgradeProject === CUPBEARER_PROJECT;
   const deployProjects = deployScope === "all" ? deployableProjects : deployScope === "selected" ? selectedDeployProjects : [];
   const deployCount = deployProjects.length;
   const usesGrail = deployProjects.some((entry) => entry.artifact_source === "grail");
@@ -603,6 +609,12 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
 
   return (
     <div className="space-y-6">
+      {canOperate && headerActions ? createPortal(
+        <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => openDeployDialog("baremetal", CUPBEARER_PROJECT)}>
+          更新 Cupbearer
+        </Button>,
+        headerActions,
+      ) : null}
       {/* 触发失败的分项原因（校验失败 / 前置检查阻断 / manager 闸门拒绝） */}
       {triggerFailure && !deployMode && !rollbackProject ? (
         <Banner tone="danger">
@@ -960,25 +972,32 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
       <Dialog
         open={deployMode !== null}
         onClose={() => { if (!triggerBusy) setDeployMode(null); }}
-        title={upgradeProject ? `版本与升级 · ${upgradeEntry?.display_name || upgradeProject}` : deployMode === "container" ? "部署容器栈" : "发起部署"}
+        title={selfUpdate ? "更新 Cupbearer" : upgradeProject ? `版本与升级 · ${upgradeEntry?.display_name || upgradeProject}` : deployMode === "container" ? "部署容器栈" : "发起部署"}
         wide
         footer={
           <>
             <Button variant="ghost" disabled={triggerBusy} onClick={() => setDeployMode(null)}>
               取消
             </Button>
-            <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || (deployMode === "baremetal" && deployCount === 0)}>
+            {selfUpdate && !upgradeEntry ? null : <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || (deployMode === "baremetal" && deployCount === 0)}>
               {triggerBusy ? <Spinner size={16} /> : null}
-              {deployMode === "container" ? "启动容器栈" : upgradeProject ? (deployDryRun ? "演练升级" : "确认升级") : deployCount ? `${deployDryRun ? "演练" : "部署"} ${deployCount} 个项目` : "请选择部署范围"}
-            </Button>
+              {deployMode === "container" ? "启动容器栈" : upgradeProject ? (deployDryRun ? "演练升级" : selfUpdate ? "确认更新" : "确认升级") : deployCount ? `${deployDryRun ? "演练" : "部署"} ${deployCount} 个项目` : "请选择部署范围"}
+            </Button>}
           </>
         }
       >
         {triggerFailure ? <Banner tone="danger"><div>{triggerFailure.message}<ErrorPayload failure={triggerFailure} /></div></Banner> : null}
         {deployMode === "container" ? (
           <p className="text-sm text-ink-muted">Cupbearer 将按 Compose 模板启动整套容器服务。</p>
+        ) : selfUpdate && !upgradeEntry ? (
+          manifestsError ? <SectionError message={manifestsError} onRetry={() => void loadManifests()} />
+            : !manifests ? <Spinner />
+            : <Banner tone="warn">{manifestByProject.has(CUPBEARER_PROJECT)
+              ? "当前实例未纳管 Cupbearer 的部署，无法从工作台更新。"
+              : "当前实例未加载 Cupbearer 的部署清单，无法从工作台更新。"}</Banner>
         ) : (
           <div className="space-y-5">
+            {selfUpdate ? <Banner tone="warn">确认更新后，Cupbearer 会重启，工作台可能短暂断开。重启后请到「服务」确认当前版本和健康状态。如需回滚，须手动执行。</Banner> : null}
             {!upgradeProject ? <fieldset className="space-y-2">
               <legend className="font-semibold text-ink">部署范围</legend>
               <label className="flex gap-2">
@@ -1053,7 +1072,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
                   <span className="block text-sm text-ink-faint">只输出执行计划，不落盘不重启</span>
                 </span>
               </label>
-              <label className="flex cursor-pointer items-center gap-3">
+              {!selfUpdate ? <label className="flex cursor-pointer items-center gap-3">
                 <input
                   type="checkbox"
                   checked={deployAutoRollback}
@@ -1065,7 +1084,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
                   健康判定失败时自动回滚
                   <span className="block text-sm text-ink-faint">默认开启；关闭后失败只记录不回退</span>
                 </span>
-              </label>
+              </label> : null}
             </div>
           </div>
         )}
