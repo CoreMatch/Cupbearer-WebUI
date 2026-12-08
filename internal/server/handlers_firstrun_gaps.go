@@ -116,7 +116,7 @@ func (h *Handler) PostOperationCompleteDraft(c *gin.Context) {
 
 	now := time.Now().UTC()
 	operationID := newOperationID()
-	draftReasons := map[string]string{}
+	draftReasons := map[string]models.Message{}
 	for _, gap := range source.AdoptionGaps {
 		draftReasons[gap.Project] = gap.Reason
 	}

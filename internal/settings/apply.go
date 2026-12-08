@@ -22,7 +22,9 @@ import (
 // 它只把预览里已审查的字段定点写回服务声明的配置文件。
 func Apply(req Request) (*models.ApplyResult, error) {
 	if strings.TrimSpace(req.PreviewRevision) == "" {
-		return nil, &InvalidInputError{Message: "preview_revision 不能为空：应用请求必须回带预览修订号"}
+		return nil, &InvalidInputError{
+			Code:    "settings_apply_revision_required",
+			Message: "preview_revision 不能为空：应用请求必须回带预览修订号"}
 	}
 	built, err := buildPlan(req)
 	if err != nil {
@@ -54,6 +56,8 @@ func Apply(req Request) (*models.ApplyResult, error) {
 	for _, write := range built.writes {
 		if !withinAllowedRoots(write.path, allowedRootsOf(built)) {
 			return nil, &InvalidInputError{
+				Code:    "settings_write_outside_allowed_roots",
+				Params:  map[string]any{"path": write.path},
 				Message: fmt.Sprintf("拒绝写入允许根之外的文件: %s", write.path),
 			}
 		}
@@ -82,10 +86,13 @@ func allowedRootsOf(built *plan) []string {
 
 // pendingActions 列出需要操作员或主管器完成的动作。
 // 本流程不触碰运行中的进程，reload/restart 一律作为待办交给操作员。
-func pendingActions(built *plan) []string {
-	actions := []string{}
+func pendingActions(built *plan) []models.Message {
+	actions := []models.Message{}
 	for _, reload := range built.public.Reloads {
-		actions = append(actions, fmt.Sprintf("需要 reload/restart：%s（本次应用不触碰运行中的进程）", reload))
+		actions = append(actions, models.Msg(
+			"settings_action_reload_component",
+			fmt.Sprintf("需要 reload/restart：%s（本次应用不触碰运行中的进程）", reload),
+			map[string]any{"component": reload}))
 	}
 	for _, ctx := range built.contexts {
 		changed := false
@@ -99,10 +106,18 @@ func pendingActions(built *plan) []string {
 			continue
 		}
 		if ctx.entry.hostingOf() == models.HostingExternal {
-			actions = append(actions, fmt.Sprintf("服务 %s 由外部托管，需要操作员手工确认 reload", ctx.entry.Project))
+			actions = append(actions, models.Msg(
+				"settings_action_external_hosting_manual_reload",
+				fmt.Sprintf("服务 %s 由外部托管，需要操作员手工确认 reload", ctx.entry.Project),
+				map[string]any{"project": ctx.entry.Project}))
 		}
 	}
-	sort.Strings(actions)
+	sort.Slice(actions, func(i, j int) bool {
+		if actions[i].Code != actions[j].Code {
+			return actions[i].Code < actions[j].Code
+		}
+		return actions[i].Text < actions[j].Text
+	})
 	return actions
 }
 

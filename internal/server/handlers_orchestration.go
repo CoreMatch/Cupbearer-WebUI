@@ -355,27 +355,39 @@ func (h *Handler) gateProjectActions(c *gin.Context, projects []string, targets 
 	}
 
 	type rejection struct {
-		Project string `json:"project"`
-		Reason  string `json:"reason"`
+		Project string         `json:"project"`
+		Reason  models.Message `json:"reason"`
 	}
 	var rejections []rejection
 	for _, name := range projects {
 		entry, exists := known[name]
 		switch {
 		case !exists:
-			rejections = append(rejections, rejection{name, "项目未在编排 Manifest 中声明"})
+			rejections = append(rejections, rejection{name, models.Msg(
+				"orchestration_reject_not_in_manifest",
+				"项目未在编排 Manifest 中声明",
+				map[string]any{"project": name})})
 		case (rollback && entry.CanRollback) || (!rollback && entry.CanDeploy):
 			continue
 		case entry.Kind == "external":
-			rejections = append(rejections, rejection{name, "外部依赖没有部署或回滚动作"})
+			rejections = append(rejections, rejection{name, models.Msg(
+				"orchestration_reject_external_no_action",
+				"外部依赖没有部署或回滚动作",
+				map[string]any{"project": name})})
 		default:
-			rejections = append(rejections, rejection{name, "Cupbearer 未授予此项目该操作能力"})
+			rejections = append(rejections, rejection{name, models.Msg(
+				"orchestration_reject_capability_denied",
+				"Cupbearer 未授予此项目该操作能力",
+				map[string]any{"project": name})})
 		}
 	}
 	for name, version := range targets {
 		entry := known[name]
 		if !entry.CanDeploy || !slices.Contains(entry.AvailableVersions, version) {
-			rejections = append(rejections, rejection{name, fmt.Sprintf("目标版本 %q 当前不可选", version)})
+			rejections = append(rejections, rejection{name, models.Msg(
+				"orchestration_reject_version_unavailable",
+				fmt.Sprintf("目标版本 %q 当前不可选", version),
+				map[string]any{"project": name, "version": version})})
 		}
 	}
 

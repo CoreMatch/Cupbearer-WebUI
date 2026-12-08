@@ -16,10 +16,10 @@ type PostSetupPendingItem struct {
 	// Kind 是事项种类（missing_component / homepage_pending /
 	// external_credential_consumer / interrupted_run）。
 	Kind string `json:"kind"`
-	// Title 是给人看的一句话。
-	Title string `json:"title"`
-	// Detail 补充上下文。
-	Detail string `json:"detail,omitempty"`
+	// Title 是给人看的一句话（结构化文案）。
+	Title Message `json:"title"`
+	// Detail 补充上下文（结构化文案；引用上游原文时为纯回退文本）。
+	Detail *Message `json:"detail,omitempty"`
 	// OperationID 把事项挂回原运行（可续跑）。
 	OperationID string `json:"operation_id,omitempty"`
 	// Remedy 是补救入口（complete_draft / verify_homepage /
@@ -82,6 +82,6 @@ type PostSetupOverview struct {
 	Sites        []PostSetupSite        `json:"sites"`
 	Credentials  []PostSetupCredential  `json:"credentials"`
 	Runs         []PostSetupRun         `json:"runs"`
-	// Note 说明读取边界与尚未接线的上游。
-	Note string `json:"note,omitempty"`
+	// Note 说明读取边界与尚未接线的上游（结构化文案）。
+	Note Message `json:"note"`
 }

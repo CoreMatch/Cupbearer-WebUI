@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"Cupbearer-WebUI/internal/models"
 	"Cupbearer-WebUI/internal/settings"
 )
 
@@ -78,7 +79,7 @@ func TestAdoptRecordsMissingRequiredDependencyAsGap(t *testing.T) {
 	}
 	blocked := false
 	for _, blocker := range bareResult.Blockers {
-		if strings.Contains(blocker, settings.CoreProjectID) {
+		if strings.Contains(blocker.Text, settings.CoreProjectID) {
 			blocked = true
 		}
 	}
@@ -157,9 +158,9 @@ func contains(list []string, want string) bool {
 	return false
 }
 
-func containsBlocker(blockers []string, needle string) bool {
+func containsBlocker(blockers []models.Message, needle string) bool {
 	for _, blocker := range blockers {
-		if strings.Contains(blocker, needle) {
+		if strings.Contains(blocker.Text, needle) {
 			return true
 		}
 	}

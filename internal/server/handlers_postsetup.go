@@ -81,7 +81,8 @@ func (h *Handler) PostSetupOverview(c *gin.Context) {
 		Credentials:  postSetupCredentials(plan),
 		Runs:         recent,
 		PendingItems: mergePending(pendingFromRuns, plan, selection),
-		Note:         "打开本页面只发生读取；编辑会开启实例范围草稿并复用开荒时的同一 diff 预览。",
+		Note: models.Msg("postsetup_note_readonly",
+			"打开本页面只发生读取；编辑会开启实例范围草稿并复用开荒时的同一 diff 预览。", nil),
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -139,8 +140,8 @@ func pendingItemsFromRun(op models.Operation) []models.PostSetupPendingItem {
 	for _, gap := range op.AdoptionGaps {
 		items = append(items, models.PostSetupPendingItem{
 			Kind:        "missing_component",
-			Title:       fmt.Sprintf("%s 缺少 SDK Handler（已接管 · 组件待补齐）", gap.Project),
-			Detail:      gap.Reason,
+			Title:       missingHandlerTitle(gap.Project),
+			Detail:      gap.Reason.Ref(),
 			OperationID: op.ID,
 			Remedy:      "complete_draft",
 		})
@@ -149,8 +150,8 @@ func pendingItemsFromRun(op models.Operation) []models.PostSetupPendingItem {
 		if op.Receipt.HostingOwner == models.HostingExternal && !op.Receipt.HomepageVerified {
 			items = append(items, models.PostSetupPendingItem{
 				Kind:        "homepage_pending",
-				Title:       "外部托管首页待验证",
-				Detail:      op.Receipt.HomepageVerifyNote,
+				Title:       models.Msg("postsetup_title_homepage_pending", "外部托管首页待验证", nil),
+				Detail:      models.Plain(op.Receipt.HomepageVerifyNote).Ref(),
 				OperationID: op.ID,
 				Remedy:      "verify_homepage",
 			})
@@ -159,7 +160,7 @@ func pendingItemsFromRun(op models.Operation) []models.PostSetupPendingItem {
 			// 回执里的缺口与操作级缺口去重（同 project 只报一次）。
 			duplicate := false
 			for _, existing := range items {
-				if existing.Kind == "missing_component" && strings.Contains(existing.Title, gap.Project) {
+				if existing.Kind == "missing_component" && pendingItemNamesProject(existing, gap.Project) {
 					duplicate = true
 					break
 				}
@@ -167,8 +168,8 @@ func pendingItemsFromRun(op models.Operation) []models.PostSetupPendingItem {
 			if !duplicate {
 				items = append(items, models.PostSetupPendingItem{
 					Kind:        "missing_component",
-					Title:       fmt.Sprintf("%s 缺少 SDK Handler（已接管 · 组件待补齐）", gap.Project),
-					Detail:      gap.Reason,
+					Title:       missingHandlerTitle(gap.Project),
+					Detail:      gap.Reason.Ref(),
 					OperationID: op.ID,
 					Remedy:      "complete_draft",
 				})
@@ -177,14 +178,34 @@ func pendingItemsFromRun(op models.Operation) []models.PostSetupPendingItem {
 	}
 	if len(postSetupRun(op).FailedSteps) > 0 {
 		items = append(items, models.PostSetupPendingItem{
-			Kind:        "interrupted_run",
-			Title:       "有中断的运行停在失败检查点",
-			Detail:      fmt.Sprintf("操作 %s 可续跑：重试只重跑失败步骤，已完成步骤与回滚点不变", op.ID),
+			Kind:  "interrupted_run",
+			Title: models.Msg("postsetup_title_interrupted_run", "有中断的运行停在失败检查点", nil),
+			Detail: models.Msg(
+				"postsetup_detail_interrupted_resume",
+				fmt.Sprintf("操作 %s 可续跑：重试只重跑失败步骤，已完成步骤与回滚点不变", op.ID),
+				map[string]any{"operation": op.ID}).Ref(),
 			OperationID: op.ID,
 			Remedy:      "ledger_retry",
 		})
 	}
 	return items
+}
+
+// missingHandlerTitle 是「缺少 SDK Handler」待处理事项的结构化标题。
+func missingHandlerTitle(project string) models.Message {
+	return models.Msg("postsetup_title_missing_handler",
+		fmt.Sprintf("%s 缺少 SDK Handler（已接管 · 组件待补齐）", project),
+		map[string]any{"project": project})
+}
+
+// pendingItemNamesProject 判断缺口事项是否指向该项目（按键或回退文本）。
+func pendingItemNamesProject(item models.PostSetupPendingItem, project string) bool {
+	if item.Title.Code == "postsetup_title_missing_handler" {
+		if got, ok := item.Title.Params["project"].(string); ok {
+			return got == project
+		}
+	}
+	return strings.Contains(item.Title.Text, project)
 }
 
 // postSetupServices 从选择集合折叠「服务与依赖」清单。
@@ -290,7 +311,7 @@ func mergePending(fromRuns []models.PostSetupPendingItem, plan *models.PreviewPl
 	for _, gap := range plan.AdoptionGaps {
 		duplicate := false
 		for _, existing := range items {
-			if existing.Kind == "missing_component" && strings.Contains(existing.Title, gap.Project) {
+			if existing.Kind == "missing_component" && pendingItemNamesProject(existing, gap.Project) {
 				duplicate = true
 				break
 			}
@@ -298,8 +319,8 @@ func mergePending(fromRuns []models.PostSetupPendingItem, plan *models.PreviewPl
 		if !duplicate {
 			items = append(items, models.PostSetupPendingItem{
 				Kind:   "missing_component",
-				Title:  fmt.Sprintf("%s 缺少 SDK Handler（已接管 · 组件待补齐）", gap.Project),
-				Detail: gap.Reason,
+				Title:  missingHandlerTitle(gap.Project),
+				Detail: gap.Reason.Ref(),
 				Remedy: "complete_draft",
 			})
 		}
@@ -307,8 +328,8 @@ func mergePending(fromRuns []models.PostSetupPendingItem, plan *models.PreviewPl
 	for _, blocker := range plan.Blockers {
 		items = append(items, models.PostSetupPendingItem{
 			Kind:   "blocker",
-			Title:  "存在未解决的阻断项",
-			Detail: blocker,
+			Title:  models.Msg("postsetup_title_blocker", "存在未解决的阻断项", nil),
+			Detail: blocker.Ref(),
 			Remedy: "edit_settings",
 		})
 	}
@@ -316,17 +337,20 @@ func mergePending(fromRuns []models.PostSetupPendingItem, plan *models.PreviewPl
 	seen := map[string]bool{}
 	deduped := []models.PostSetupPendingItem{}
 	for _, item := range items {
-		key := item.Kind + "\x00" + item.Title + "\x00" + item.OperationID
+		key := item.Kind + "\x00" + item.Title.Code + "\x00" + item.Title.Text + "\x00" + item.OperationID
 		if !seen[key] {
 			seen[key] = true
 			deduped = append(deduped, item)
 		}
 	}
 	sort.SliceStable(deduped, func(i, j int) bool {
-		if deduped[i].Kind == deduped[j].Kind {
-			return deduped[i].Title < deduped[j].Title
+		if deduped[i].Kind != deduped[j].Kind {
+			return deduped[i].Kind < deduped[j].Kind
 		}
-		return deduped[i].Kind < deduped[j].Kind
+		if deduped[i].Title.Code != deduped[j].Title.Code {
+			return deduped[i].Title.Code < deduped[j].Title.Code
+		}
+		return deduped[i].Title.Text < deduped[j].Title.Text
 	})
 	return deduped
 }

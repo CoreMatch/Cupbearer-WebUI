@@ -63,7 +63,7 @@ func TestSelectionLocksCoreAndWebUI(t *testing.T) {
 	if !core.Locked {
 		t.Errorf("Core（%s）应被锁定", settings.CoreProjectID)
 	}
-	if core.LockReason == "" {
+	if core.LockReason == nil {
 		t.Errorf("Core 的锁定原因不应为空")
 	}
 
@@ -71,7 +71,7 @@ func TestSelectionLocksCoreAndWebUI(t *testing.T) {
 	if !webui.Locked {
 		t.Errorf("Armorial WebUI（%s）应被锁定", settings.ArmorialWebUIProjectID)
 	}
-	if webui.LockReason == "" {
+	if webui.LockReason == nil {
 		t.Errorf("Armorial WebUI 的锁定原因不应为空")
 	}
 }
@@ -86,11 +86,11 @@ func TestSelectionLocksSDKHandler(t *testing.T) {
 	if !handler.Locked {
 		t.Errorf("声明 SDK 的服务应自动锁定 %s", settings.SDKHandlerProjectID)
 	}
-	if handler.LockReason == "" {
+	if handler.LockReason == nil {
 		t.Errorf("SDK Handler 的锁定原因不应为空")
 	}
-	if !containsText(handler.LockReason, "skin-service") {
-		t.Errorf("SDK Handler 的锁定原因应说明是哪个服务引起的：%q", handler.LockReason)
+	if !containsText(models.MessageText(handler.LockReason), "skin-service") {
+		t.Errorf("SDK Handler 的锁定原因应说明是哪个服务引起的：%+v", handler.LockReason)
 	}
 	skin := findSelection(t, result, "skin-service")
 	if skin.SDKCapability != models.SDKCapabilityDeclared {

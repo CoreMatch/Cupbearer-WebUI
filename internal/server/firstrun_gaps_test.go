@@ -104,7 +104,7 @@ func TestCompleteMergesServerGapsIntoReceipt(t *testing.T) {
 	if err != nil || op == nil {
 		t.Fatalf("读取操作失败: %v", err)
 	}
-	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: "观察到的安装缺少 SDK Handler"}}
+	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: models.Plain("观察到的安装缺少 SDK Handler")}}
 	op.Status = models.OperationStatusApplied
 	if err := store.Put(*op); err != nil {
 		t.Fatalf("seed gaps: %v", err)
@@ -235,7 +235,7 @@ func TestCompleteDraftDerivesScopedOperation(t *testing.T) {
 	}`)
 	store := state.NewOperationsStore(cfg.State.OperationsPath)
 	op, _ := store.Get(id)
-	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: "缺少 Handler"}}
+	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: models.Plain("缺少 Handler")}}
 	op.Settings = &models.SettingsContext{
 		Mode:             "adopt",
 		RootManifestPath: manifestPath,

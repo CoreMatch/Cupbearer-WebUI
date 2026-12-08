@@ -54,8 +54,8 @@ type catalog struct {
 	rootDigest string
 	// sourceRoot 是导入根目录。
 	sourceRoot string
-	// blockers 是发现期的问题（缺失清单、重复路径等）。
-	blockers []string
+	// blockers 是发现期的问题（缺失清单、重复路径等），结构化文案。
+	blockers []models.Message
 }
 
 // rawManifest 是 deploy-manifest 的补充视图。
@@ -72,7 +72,7 @@ type SelectionResult struct {
 	// Selections 是生效的服务集合快照。
 	Selections []models.ServiceSelection `json:"selections"`
 	// Blockers 是阻断项（空表示可以继续）。
-	Blockers []string `json:"blockers"`
+	Blockers []models.Message `json:"blockers"`
 	// Gaps 是采纳分支登记的接管缺口（非 adopt 时为空）。
 	Gaps []models.MissingComponent `json:"gaps,omitempty"`
 }
@@ -81,7 +81,7 @@ type SelectionResult struct {
 type selectionOutcome struct {
 	selections []models.ServiceSelection
 	entries    []*serviceEntry
-	blockers   []string
+	blockers   []models.Message
 	gaps       []models.MissingComponent
 }
 
@@ -93,28 +93,42 @@ func buildCatalog(req Request) (*catalog, error) {
 	if sourceRoot != "" {
 		abs, err := filepath.Abs(sourceRoot)
 		if err != nil {
-			return nil, &InvalidInputError{Message: fmt.Sprintf("source_root 无效: %s", sourceRoot), Err: err}
+			return nil, &InvalidInputError{
+				Code:    "settings_source_root_invalid",
+				Params:  map[string]any{"path": sourceRoot},
+				Message: fmt.Sprintf("source_root 无效: %s", sourceRoot), Err: err}
 		}
 		info, err := os.Stat(abs)
 		if err != nil || !info.IsDir() {
-			return nil, &InvalidInputError{Message: fmt.Sprintf("source_root 不是可读目录: %s", sourceRoot)}
+			return nil, &InvalidInputError{
+				Code:    "settings_source_root_not_readable_dir",
+				Params:  map[string]any{"path": sourceRoot},
+				Message: fmt.Sprintf("source_root 不是可读目录: %s", sourceRoot)}
 		}
 		cat.sourceRoot = filepath.Clean(abs)
 	}
 
 	rootPath := strings.TrimSpace(req.RootManifestPath)
 	if rootPath == "" && cat.sourceRoot == "" {
-		return nil, &InvalidInputError{Message: "必须提供 root_manifest_path 或 source_root"}
+		return nil, &InvalidInputError{
+			Code:    "settings_input_root_required",
+			Message: "必须提供 root_manifest_path 或 source_root"}
 	}
 
 	if rootPath != "" {
 		abs, err := filepath.Abs(rootPath)
 		if err != nil {
-			return nil, &InvalidInputError{Message: fmt.Sprintf("root_manifest_path 无效: %s", rootPath), Err: err}
+			return nil, &InvalidInputError{
+				Code:    "settings_root_manifest_path_invalid",
+				Params:  map[string]any{"path": rootPath},
+				Message: fmt.Sprintf("root_manifest_path 无效: %s", rootPath), Err: err}
 		}
 		info, err := os.Stat(abs)
 		if err != nil || info.IsDir() {
-			return nil, &InvalidInputError{Message: fmt.Sprintf("root_manifest_path 不是可读文件: %s", rootPath)}
+			return nil, &InvalidInputError{
+				Code:    "settings_root_manifest_not_readable_file",
+				Params:  map[string]any{"path": rootPath},
+				Message: fmt.Sprintf("root_manifest_path 不是可读文件: %s", rootPath)}
 		}
 		cat.rootPath = filepath.Clean(abs)
 		if data, err := os.ReadFile(abs); err == nil {
@@ -134,14 +148,20 @@ func buildCatalog(req Request) (*catalog, error) {
 				return nil, err
 			}
 			if entry == nil {
-				cat.blockers = append(cat.blockers, fmt.Sprintf("服务清单无效: %s", abs))
+				cat.blockers = append(cat.blockers, models.Msg(
+					"settings_service_manifest_invalid",
+					fmt.Sprintf("服务清单无效: %s", abs),
+					map[string]any{"path": abs}))
 				break
 			}
 			cat.addService(entry, true)
 		default:
 			instance, err := manifests.ParseInstanceManifest(abs)
 			if err != nil {
-				return nil, &InvalidInputError{Message: fmt.Sprintf("根实例清单无效: %s", rootPath), Err: err}
+				return nil, &InvalidInputError{
+					Code:    "settings_root_manifest_invalid",
+					Params:  map[string]any{"path": rootPath},
+					Message: fmt.Sprintf("根实例清单无效: %s", rootPath), Err: err}
 			}
 			cat.root = instance
 			seenPaths := map[string]string{}
@@ -155,12 +175,18 @@ func buildCatalog(req Request) (*catalog, error) {
 				}
 				clean := filepath.Clean(dir)
 				if previous, ok := seenPaths[clean]; ok {
-					cat.blockers = append(cat.blockers, fmt.Sprintf("重复的规范化路径: %s（清单条目 %s 与 %s）", clean, previous, svc.Path))
+					cat.blockers = append(cat.blockers, models.Msg(
+						"settings_duplicate_normalized_path",
+						fmt.Sprintf("重复的规范化路径: %s（清单条目 %s 与 %s）", clean, previous, svc.Path),
+						map[string]any{"path": clean, "entry_a": previous, "entry_b": svc.Path}))
 					continue
 				}
 				seenPaths[clean] = svc.Path
 				if cat.sourceRoot != "" && !isWithinRoot(clean, cat.sourceRoot) {
-					cat.blockers = append(cat.blockers, fmt.Sprintf("服务源路径越界: %s 不在导入根 %s 之下", clean, cat.sourceRoot))
+					cat.blockers = append(cat.blockers, models.Msg(
+						"settings_source_path_out_of_root",
+						fmt.Sprintf("服务源路径越界: %s 不在导入根 %s 之下", clean, cat.sourceRoot),
+						map[string]any{"path": clean, "root": cat.sourceRoot}))
 					continue
 				}
 				entry, err := loadServiceEntry(clean, cat.rootPath, &svc)
@@ -168,7 +194,10 @@ func buildCatalog(req Request) (*catalog, error) {
 					return nil, err
 				}
 				if entry == nil {
-					cat.blockers = append(cat.blockers, fmt.Sprintf("服务清单缺失: %s", manifests.ServiceManifestPath(clean)))
+					cat.blockers = append(cat.blockers, models.Msg(
+						"settings_service_manifest_missing",
+						fmt.Sprintf("服务清单缺失: %s", manifests.ServiceManifestPath(clean)),
+						map[string]any{"path": manifests.ServiceManifestPath(clean)}))
 					continue
 				}
 				cat.addService(entry, true)
@@ -182,7 +211,9 @@ func buildCatalog(req Request) (*catalog, error) {
 
 	if len(cat.entries) == 0 {
 		if len(cat.blockers) == 0 {
-			return nil, &InvalidInputError{Message: "没有发现任何服务：请检查 root_manifest_path 与 source_root"}
+			return nil, &InvalidInputError{
+				Code:    "settings_no_services_found",
+				Message: "没有发现任何服务：请检查 root_manifest_path 与 source_root"}
 		}
 	}
 	return cat, nil
@@ -192,13 +223,19 @@ func buildCatalog(req Request) (*catalog, error) {
 func manifestKind(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", &InvalidInputError{Message: fmt.Sprintf("读取清单 %s 失败", path), Err: err}
+		return "", &InvalidInputError{
+			Code:    "settings_manifest_read_failed",
+			Params:  map[string]any{"path": path},
+			Message: fmt.Sprintf("读取清单 %s 失败", path), Err: err}
 	}
 	var raw struct {
 		Kind string `yaml:"kind"`
 	}
 	if err := yaml.Unmarshal(data, &raw); err != nil {
-		return "", &InvalidInputError{Message: fmt.Sprintf("解析清单 %s 失败", path), Err: err}
+		return "", &InvalidInputError{
+			Code:    "settings_manifest_parse_failed",
+			Params:  map[string]any{"path": path},
+			Message: fmt.Sprintf("解析清单 %s 失败", path), Err: err}
 	}
 	return strings.TrimSpace(raw.Kind), nil
 }
@@ -215,7 +252,10 @@ func (cat *catalog) scanSourceRoot() {
 	}
 	items, err := os.ReadDir(root)
 	if err != nil {
-		cat.blockers = append(cat.blockers, fmt.Sprintf("读取导入根 %s 失败: %v", root, err))
+		cat.blockers = append(cat.blockers, models.Msg(
+			"settings_import_root_read_failed",
+			fmt.Sprintf("读取导入根 %s 失败: %v", root, err),
+			map[string]any{"path": root, "error": err.Error()}))
 		return
 	}
 	for _, item := range items {
@@ -229,11 +269,14 @@ func (cat *catalog) scanSourceRoot() {
 		}
 		entry, err := loadServiceEntry(dir, cat.rootPath, nil)
 		if err != nil {
-			cat.blockers = append(cat.blockers, err.Error())
+			cat.blockers = append(cat.blockers, errMessage(err))
 			continue
 		}
 		if entry == nil {
-			cat.blockers = append(cat.blockers, fmt.Sprintf("服务清单无效: %s", path))
+			cat.blockers = append(cat.blockers, models.Msg(
+				"settings_service_manifest_invalid",
+				fmt.Sprintf("服务清单无效: %s", path),
+				map[string]any{"path": path}))
 			continue
 		}
 		cat.addService(entry, false)
@@ -247,8 +290,10 @@ func (cat *catalog) addService(entry *serviceEntry, strict bool) {
 			// 同一服务经两条路径被发现，不是冲突。
 			return
 		}
-		cat.blockers = append(cat.blockers, fmt.Sprintf(
-			"重复的项目 ID %s：冲突路径 %s 与 %s", entry.Project, existing.SourceDir, entry.SourceDir))
+		cat.blockers = append(cat.blockers, models.Msg(
+			"settings_duplicate_project",
+			fmt.Sprintf("重复的项目 ID %s：冲突路径 %s 与 %s", entry.Project, existing.SourceDir, entry.SourceDir),
+			map[string]any{"project": entry.Project, "path_a": existing.SourceDir, "path_b": entry.SourceDir}))
 		return
 	}
 	cat.entries[entry.Project] = entry
@@ -263,11 +308,17 @@ func loadServiceEntry(dir, rootManifestPath string, rootEntry *manifests.Instanc
 	}
 	manifest, err := manifests.ParseServiceManifest(manifestPath)
 	if err != nil {
-		return nil, &InvalidInputError{Message: fmt.Sprintf("服务清单无效: %s", manifestPath), Err: err}
+		return nil, &InvalidInputError{
+			Code:    "settings_service_manifest_invalid",
+			Params:  map[string]any{"path": manifestPath},
+			Message: fmt.Sprintf("服务清单无效: %s", manifestPath), Err: err}
 	}
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return nil, &InvalidInputError{Message: fmt.Sprintf("读取服务清单 %s 失败", manifestPath), Err: err}
+		return nil, &InvalidInputError{
+			Code:    "settings_service_manifest_read_failed",
+			Params:  map[string]any{"path": manifestPath},
+			Message: fmt.Sprintf("读取服务清单 %s 失败", manifestPath), Err: err}
 	}
 	sum := sha256.Sum256(data)
 	entry := &serviceEntry{
@@ -328,14 +379,14 @@ func ResolveSelection(req Request) (*SelectionResult, error) {
 // （规格 §Adoption gaps and external handoffs）。
 func resolveSelection(cat *catalog, requested []string, mode string) *selectionOutcome {
 	out := &selectionOutcome{}
-	blockers := []string{}
+	blockers := []models.Message{}
 	for _, blocker := range cat.blockers {
 		blockers = append(blockers, blocker)
 	}
 	gaps := []models.MissingComponent{}
 	adopt := mode == ModeAdopt
 	gapProjects := map[string]bool{}
-	addGap := func(project, reason string) {
+	addGap := func(project string, reason models.Message) {
 		if gapProjects[project] {
 			return
 		}
@@ -344,7 +395,7 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 	}
 
 	selected := map[string]*serviceEntry{}
-	lockReasons := map[string]string{}
+	lockReasons := map[string]models.Message{}
 	required := map[string]bool{}
 
 	// ① 操作员显式勾选。
@@ -355,7 +406,10 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 		}
 		entry, ok := cat.entries[project]
 		if !ok {
-			blockers = append(blockers, fmt.Sprintf("未知的服务项目 ID: %s（导入根内没有该项目的 deploy-manifest.yaml）", project))
+			blockers = append(blockers, models.Msg(
+				"selection_unknown_project",
+				fmt.Sprintf("未知的服务项目 ID: %s（导入根内没有该项目的 deploy-manifest.yaml）", project),
+				map[string]any{"project": project}))
 			continue
 		}
 		selected[project] = entry
@@ -368,10 +422,12 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 		selected[project] = entry
 		required[project] = true
 		if project == CoreProjectID {
-			lockReasons[project] = "规格锁定：Armorial Core（hrpauth）在新部署与整实例恢复中被勾选并锁定"
+			lockReasons[project] = models.Msg("selection_lock_core",
+				"规格锁定：Armorial Core（hrpauth）在新部署与整实例恢复中被勾选并锁定", nil)
 			continue
 		}
-		lockReasons[project] = "规格锁定：Armorial WebUI 在新部署与整实例恢复中被勾选并锁定"
+		lockReasons[project] = models.Msg("selection_lock_webui",
+			"规格锁定：Armorial WebUI 在新部署与整实例恢复中被勾选并锁定", nil)
 	}
 
 	// ③ 必需依赖的传递闭包；可选依赖必须显式选择。
@@ -391,7 +447,10 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 			kind := strings.ToLower(strings.TrimSpace(dep.Kind))
 			if kind == "optional" {
 				if _, ok := selected[depProject]; !ok {
-					blockers = append(blockers, fmt.Sprintf("服务 %s 声明的可选依赖 %s 需要显式选择", project, depProject))
+					blockers = append(blockers, models.Msg(
+						"selection_optional_dependency_unselected",
+						fmt.Sprintf("服务 %s 声明的可选依赖 %s 需要显式选择", project, depProject),
+						map[string]any{"project": project, "dependency": depProject}))
 				}
 				continue
 			}
@@ -401,10 +460,16 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 			depEntry, ok := cat.entries[depProject]
 			if !ok {
 				if adopt {
-					addGap(depProject, fmt.Sprintf("服务 %s 的必需依赖 %s 在观察到的安装中缺失（缺少 deploy-manifest.yaml）", project, depProject))
+					addGap(depProject, models.Msg(
+						"selection_gap_missing_dependency",
+						fmt.Sprintf("服务 %s 的必需依赖 %s 在观察到的安装中缺失（缺少 deploy-manifest.yaml）", project, depProject),
+						map[string]any{"project": project, "dependency": depProject}))
 					continue
 				}
-				blockers = append(blockers, fmt.Sprintf("服务 %s 的必需依赖 %s 无法解析（缺少 deploy-manifest.yaml）", project, depProject))
+				blockers = append(blockers, models.Msg(
+					"selection_required_dependency_unresolved",
+					fmt.Sprintf("服务 %s 的必需依赖 %s 无法解析（缺少 deploy-manifest.yaml）", project, depProject),
+					map[string]any{"project": project, "dependency": depProject}))
 				continue
 			}
 			selected[depProject] = depEntry
@@ -425,8 +490,10 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 			sdkProviders = append(sdkProviders, project)
 		case models.SDKCapabilityFree:
 		default:
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的 WebUI SDK 能力未知（清单未声明 facts.webui_sdk），必须在应用前解决", project))
+			blockers = append(blockers, models.Msg(
+				"selection_sdk_capability_unknown",
+				fmt.Sprintf("服务 %s 的 WebUI SDK 能力未知（清单未声明 facts.webui_sdk），必须在应用前解决", project),
+				map[string]any{"project": project}))
 		}
 	}
 	if len(sdkProviders) > 0 {
@@ -436,9 +503,11 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 				// 采纳一个 SDK 提供方但 Handler 缺席：确认接管登记观察到的
 				// 安装，Handler 记为缺口而非合成一个无法落盘的条目注入集合
 				// （规格 §Adoption gaps：已接管 · 缺少 SDK Handler）。
-				addGap(SDKHandlerProjectID, fmt.Sprintf(
-					"服务 %s 声明 WebUI SDK 能力，但观察到的安装中缺少 SDK Handler（前端贡献不可用，可走补齐部署）",
-					strings.Join(sdkProviders, "、")))
+				addGap(SDKHandlerProjectID, models.Msg(
+					"selection_gap_missing_sdk_handler",
+					fmt.Sprintf("服务 %s 声明 WebUI SDK 能力，但观察到的安装中缺少 SDK Handler（前端贡献不可用，可走补齐部署）",
+						strings.Join(sdkProviders, "、")),
+					map[string]any{"projects": append([]string{}, sdkProviders...)}))
 			} else {
 				selected[SDKHandlerProjectID] = &serviceEntry{
 					Project:       SDKHandlerProjectID,
@@ -449,8 +518,10 @@ func resolveSelection(cat *catalog, requested []string, mode string) *selectionO
 		}
 		if selected[SDKHandlerProjectID] != nil {
 			required[SDKHandlerProjectID] = true
-			lockReasons[SDKHandlerProjectID] = fmt.Sprintf(
-				"因服务 %s 声明 WebUI SDK 能力，自动纳入并锁定 SDK Handler", strings.Join(sdkProviders, "、"))
+			lockReasons[SDKHandlerProjectID] = models.Msg(
+				"selection_lock_sdk_handler",
+				fmt.Sprintf("因服务 %s 声明 WebUI SDK 能力，自动纳入并锁定 SDK Handler", strings.Join(sdkProviders, "、")),
+				map[string]any{"projects": append([]string{}, sdkProviders...)})
 		}
 	}
 
@@ -514,13 +585,13 @@ func lockedCoreProjects(cat *catalog) []string {
 }
 
 // buildSelection 组装一个服务的快照条目。
-func buildSelection(entry *serviceEntry, required bool, lockReason string) models.ServiceSelection {
+func buildSelection(entry *serviceEntry, required bool, lockReason models.Message) models.ServiceSelection {
 	selection := models.ServiceSelection{
 		Project:       entry.Project,
 		Version:       entry.Version,
 		Required:      required,
-		Locked:        lockReason != "",
-		LockReason:    lockReason,
+		Locked:        lockReason.Code != "" || lockReason.Text != "",
+		LockReason:    lockReason.Ref(),
 		SDK:           entry.SDKIdentity,
 		SDKCapability: entry.SDKCapability,
 		Digest:        entry.Digest,
@@ -682,7 +753,7 @@ type CompleteDraftResult struct {
 	// Selections 是新集合的依赖闭包快照。
 	Selections []models.ServiceSelection `json:"selections"`
 	// Blockers 是新集合的阻断项。
-	Blockers []string `json:"blockers"`
+	Blockers []models.Message `json:"blockers"`
 }
 
 func containsString(list []string, want string) bool {

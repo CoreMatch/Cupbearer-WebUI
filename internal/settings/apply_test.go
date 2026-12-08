@@ -277,9 +277,15 @@ func TestSelectionResolveEndpoint(t *testing.T) {
 		Selections []struct {
 			Project    string `json:"project"`
 			Locked     bool   `json:"locked"`
-			LockReason string `json:"lock_reason"`
+			LockReason *struct {
+				Code string `json:"code"`
+				Text string `json:"text"`
+			} `json:"lock_reason"`
 		} `json:"selections"`
-		Blockers []string `json:"blockers"`
+		Blockers []struct {
+			Code string `json:"code"`
+			Text string `json:"text"`
+		} `json:"blockers"`
 	}
 	if err := json.Unmarshal(envelope.Data, &result); err != nil {
 		t.Fatalf("解析选择结果失败: %v", err)
@@ -291,7 +297,7 @@ func TestSelectionResolveEndpoint(t *testing.T) {
 	for _, selection := range result.Selections {
 		if selection.Locked {
 			locked++
-			if selection.LockReason == "" {
+			if selection.LockReason == nil {
 				t.Errorf("锁定项 %s 必须给出原因", selection.Project)
 			}
 		}

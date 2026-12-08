@@ -71,7 +71,7 @@ func TestPostSetupOverviewAggregatesInstance(t *testing.T) {
 		SelectedProjects: []string{"skin-service"},
 	}
 	op.Status = models.OperationStatusFailed
-	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: "缺少 SDK Handler 清单"}}
+	op.AdoptionGaps = []models.MissingComponent{{Project: "ha-webui-sdkhandler", Reason: models.Plain("缺少 SDK Handler 清单")}}
 	op.RunSteps = []models.OperationRunStep{
 		{Name: "db-import", Resource: "mysql", Action: "restore", Status: models.RunStepCompleted},
 		{Name: "sdk-build", Resource: "ha-webui-sdkhandler", Action: "build", Status: models.RunStepFailed, Result: "上游产物未就绪"},

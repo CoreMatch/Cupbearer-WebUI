@@ -148,12 +148,18 @@ func writeSettingsError(c *gin.Context, err error) {
 
 	switch {
 	case errors.As(err, &invalid):
-		c.JSON(http.StatusBadRequest, gin.H{
+		// message 保持中文原文（既有契约），结构化文案放在 data.message，
+		// 前端按 code + params 渲染字典，未登记时回退 text。
+		body := gin.H{
 			"success": false,
 			"message": invalid.Message,
 			"code":    codeInvalidSettingsRequest,
 			"error":   err.Error(),
-		})
+		}
+		if invalid.Code != "" {
+			body["data"] = gin.H{"message": invalid.Msg()}
+		}
+		c.JSON(http.StatusBadRequest, body)
 	case errors.As(err, &stale):
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,

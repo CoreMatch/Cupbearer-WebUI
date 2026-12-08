@@ -240,9 +240,9 @@ func findSelection(t *testing.T, result *settings.SelectionResult, project strin
 	return models.ServiceSelection{}
 }
 
-func hasBlocker(blockers []string, needle string) bool {
+func hasBlocker(blockers []models.Message, needle string) bool {
 	for _, blocker := range blockers {
-		if strings.Contains(blocker, needle) {
+		if strings.Contains(blocker.Text, needle) {
 			return true
 		}
 	}

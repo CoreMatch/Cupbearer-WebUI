@@ -60,8 +60,8 @@ const (
 type ResolvedField struct {
 	// Path 是字段路径（如 server.http.port / public_url）。
 	Path string `json:"path"`
-	// Label 是界面展示名。
-	Label string `json:"label"`
+	// Label 是界面展示名（结构化文案：code + 回退中文）。
+	Label Message `json:"label"`
 	// Value 是生效值；Secret 为真时只放掩码，不放明文。
 	Value string `json:"value,omitempty"`
 	// OldValue 是变更前的值，仅非密字段返回。
@@ -70,8 +70,10 @@ type ResolvedField struct {
 	Secret bool `json:"secret"`
 	// Source 是生效值来源。
 	Source FieldSource `json:"source"`
-	// Origin 指出来源位置（文件路径或清单条目）。
+	// Origin 指出来源位置（文件路径或清单条目；操作员编辑时为中文回退文本）。
 	Origin string `json:"origin,omitempty"`
+	// OriginCode 是 Origin 为结构化文案时的机器键（如操作员显式编辑）。
+	OriginCode string `json:"origin_code,omitempty"`
 	// Overridable 表示操作员是否可编辑该字段。
 	Overridable bool `json:"overridable"`
 }
@@ -124,8 +126,8 @@ type ServiceSelection struct {
 	Required bool `json:"required"`
 	// Locked 表示该条目被勾选并锁定（Core 与 Armorial WebUI 在新部署与整实例恢复中锁定）。
 	Locked bool `json:"locked"`
-	// LockReason 说明为何被锁定。
-	LockReason string `json:"lock_reason,omitempty"`
+	// LockReason 说明为何被锁定（结构化文案）。
+	LockReason *Message `json:"lock_reason,omitempty"`
 	// SDK 是声明的 SDK 身份（若有）。
 	SDK string `json:"sdk,omitempty"`
 	// SDKCapability 是能力事实。
@@ -173,7 +175,7 @@ type PreviewPlan struct {
 	// Reloads 是需要 reload/restart 的组件。
 	Reloads []string `json:"reloads"`
 	// Blockers 是阻断应用的问题（空切片表示可应用）。
-	Blockers []string `json:"blockers"`
+	Blockers []Message `json:"blockers"`
 	// AdoptionGaps 是采纳分支下"登记观察到的安装、组件待补齐"的缺口
 	// （规格 §Adoption gaps and external handoffs：缺少 SDK Handler 或
 	// 缺少的必需依赖不再阻断 apply，而是记为缺口）。
@@ -187,8 +189,8 @@ type PreviewPlan struct {
 type MissingComponent struct {
 	// Project 是缺失组件的项目 ID。
 	Project string `json:"project"`
-	// Reason 说明缺口来源（哪个服务声明了该依赖/能力）。
-	Reason string `json:"reason"`
+	// Reason 说明缺口来源（哪个服务声明了该依赖/能力），结构化文案。
+	Reason Message `json:"reason"`
 }
 
 // ApplyResult 是应用预览后的结果。
@@ -201,7 +203,7 @@ type ApplyResult struct {
 	// InventoryOnly 表示这是零变更计划：只写清单，不动运行进程。
 	InventoryOnly bool `json:"inventory_only"`
 	// PendingActions 是需要操作员手动完成的动作（如外部管理器的手工 reload）。
-	PendingActions []string `json:"pending_actions,omitempty"`
+	PendingActions []Message `json:"pending_actions,omitempty"`
 	// AdoptionGaps 是本次应用登记的接管缺口（仅采纳分支），回执据此呈现
 	// 已接管 · 缺少 <组件>。
 	AdoptionGaps []MissingComponent `json:"adoption_gaps,omitempty"`

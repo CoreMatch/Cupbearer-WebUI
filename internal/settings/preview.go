@@ -63,7 +63,7 @@ func buildPlan(req Request) (*plan, error) {
 	}
 	selection := resolveSelection(cat, req.SelectedProjects, mode)
 
-	blockers := []string{}
+	blockers := []models.Message{}
 	blockers = append(blockers, selection.blockers...)
 
 	fields := []models.ResolvedField{}
@@ -135,7 +135,7 @@ func buildPlan(req Request) (*plan, error) {
 		public.Reloads = []string{}
 	}
 	if public.Blockers == nil {
-		public.Blockers = []string{}
+		public.Blockers = []models.Message{}
 	}
 	if public.Selections == nil {
 		public.Selections = []models.ServiceSelection{}
@@ -152,10 +152,10 @@ func (c configDoc) digestEntry() fileDigest {
 }
 
 // collectChanges 计算文件级变更与待写入的定点改写。
-func collectChanges(contexts []*serviceContext, mode string) ([]models.PlanFileChange, []writeOp, []string) {
+func collectChanges(contexts []*serviceContext, mode string) ([]models.PlanFileChange, []writeOp, []models.Message) {
 	changes := []models.PlanFileChange{}
 	writes := []writeOp{}
-	blockers := []string{}
+	blockers := []models.Message{}
 	destinations := map[string]string{}
 
 	for _, ctx := range contexts {
@@ -170,24 +170,32 @@ func collectChanges(contexts []*serviceContext, mode string) ([]models.PlanFileC
 			continue
 		}
 		if ctx.targetPath == "" {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 有字段变更但没有可写目标：根实例清单未给出 install_dir，也没有可用的导入根", ctx.entry.Project))
+			blockers = append(blockers, models.Msg(
+				"settings_change_no_writable_target",
+				fmt.Sprintf("服务 %s 有字段变更但没有可写目标：根实例清单未给出 install_dir，也没有可用的导入根", ctx.entry.Project),
+				map[string]any{"project": ctx.entry.Project}))
 			continue
 		}
 		if !withinAllowedRoots(ctx.targetPath, ctx.allowedRoots) {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的目标配置文件 %s 不在允许写入的根（install_dir / source_root）之下", ctx.entry.Project, ctx.targetPath))
+			blockers = append(blockers, models.Msg(
+				"settings_change_target_outside_roots",
+				fmt.Sprintf("服务 %s 的目标配置文件 %s 不在允许写入的根（install_dir / source_root）之下", ctx.entry.Project, ctx.targetPath),
+				map[string]any{"project": ctx.entry.Project, "path": ctx.targetPath}))
 			continue
 		}
 		// 恢复/全新部署不得就地改写备份里的源配置：目标是部署目录，不是备份材料。
 		if mode != ModeAdopt && ctx.targetPath == ctx.sourceConfig.path {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的目标配置文件与源（备份）配置相同（%s），拒绝直接改写备份", ctx.entry.Project, ctx.targetPath))
+			blockers = append(blockers, models.Msg(
+				"settings_change_target_is_backup",
+				fmt.Sprintf("服务 %s 的目标配置文件与源（备份）配置相同（%s），拒绝直接改写备份", ctx.entry.Project, ctx.targetPath),
+				map[string]any{"project": ctx.entry.Project, "path": ctx.targetPath}))
 			continue
 		}
 		if owner, ok := destinations[ctx.targetPath]; ok {
-			blockers = append(blockers, fmt.Sprintf(
-				"重复的目标配置文件 %s（服务 %s 与 %s）", ctx.targetPath, owner, ctx.entry.Project))
+			blockers = append(blockers, models.Msg(
+				"settings_duplicate_target_file",
+				fmt.Sprintf("重复的目标配置文件 %s（服务 %s 与 %s）", ctx.targetPath, owner, ctx.entry.Project),
+				map[string]any{"path": ctx.targetPath, "project_a": owner, "project_b": ctx.entry.Project}))
 			continue
 		}
 		destinations[ctx.targetPath] = ctx.entry.Project
@@ -225,8 +233,8 @@ func collectChanges(contexts []*serviceContext, mode string) ([]models.PlanFileC
 // staticPublicationBlockers 检查外部托管的静态站发布根：目录必须存在且非空。
 // 规格 §Adoption gaps：静态文件已发布 是回执里独立时间戳的一项结果；
 // 面板不发布文件，但预览阶段可以核实发布根的现实状态，避免把空目录交接出去。
-func staticPublicationBlockers(entries []*serviceEntry) []string {
-	blockers := []string{}
+func staticPublicationBlockers(entries []*serviceEntry) []models.Message {
+	blockers := []models.Message{}
 	for _, entry := range entries {
 		if entry.Manifest == nil {
 			continue
@@ -244,29 +252,40 @@ func staticPublicationBlockers(entries []*serviceEntry) []string {
 		root = filepath.Clean(root)
 		dir, err := os.Open(root)
 		if err != nil {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的外部托管静态发布根 %s 不可读：%v（先完成静态文件发布，再应用）", entry.Project, root, err))
+			blockers = append(blockers, models.Msg(
+				"settings_static_root_unreadable",
+				fmt.Sprintf("服务 %s 的外部托管静态发布根 %s 不可读：%v（先完成静态文件发布，再应用）", entry.Project, root, err),
+				map[string]any{"project": entry.Project, "root": root, "error": err.Error()}))
 			continue
 		}
 		names, readErr := dir.Readdirnames(2)
 		dir.Close()
 		if readErr != nil && len(names) == 0 {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的外部托管静态发布根 %s 无法读取内容：%v", entry.Project, root, readErr))
+			blockers = append(blockers, models.Msg(
+				"settings_static_root_list_failed",
+				fmt.Sprintf("服务 %s 的外部托管静态发布根 %s 无法读取内容：%v", entry.Project, root, readErr),
+				map[string]any{"project": entry.Project, "root": root, "error": readErr.Error()}))
 			continue
 		}
 		if len(names) == 0 {
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的外部托管静态发布根 %s 为空：静态文件尚未发布，先发布再应用", entry.Project, root))
+			blockers = append(blockers, models.Msg(
+				"settings_static_root_empty",
+				fmt.Sprintf("服务 %s 的外部托管静态发布根 %s 为空：静态文件尚未发布，先发布再应用", entry.Project, root),
+				map[string]any{"project": entry.Project, "root": root}))
 		}
 	}
-	sort.Strings(blockers)
+	sort.Slice(blockers, func(i, j int) bool {
+		if blockers[i].Code != blockers[j].Code {
+			return blockers[i].Code < blockers[j].Code
+		}
+		return blockers[i].Text < blockers[j].Text
+	})
 	return blockers
 }
 
 // unresolvedBlockers 列出必填字段未解析出取值的阻断项。
-func unresolvedBlockers(contexts []*serviceContext) []string {
-	blockers := []string{}
+func unresolvedBlockers(contexts []*serviceContext) []models.Message {
+	blockers := []models.Message{}
 	for _, ctx := range contexts {
 		for _, field := range ctx.fields {
 			if !field.Required {
@@ -275,8 +294,10 @@ func unresolvedBlockers(contexts []*serviceContext) []string {
 			if field.Source != models.SourceUnresolved {
 				continue
 			}
-			blockers = append(blockers, fmt.Sprintf(
-				"服务 %s 的必填字段 %s 未解析出取值", ctx.entry.Project, field.FieldPath))
+			blockers = append(blockers, models.Msg(
+				"settings_required_field_unresolved",
+				fmt.Sprintf("服务 %s 的必填字段 %s 未解析出取值", ctx.entry.Project, field.FieldPath),
+				map[string]any{"project": ctx.entry.Project, "field": field.FieldPath}))
 		}
 	}
 	return blockers

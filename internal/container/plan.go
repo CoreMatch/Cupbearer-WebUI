@@ -62,28 +62,31 @@ func Environment(ctx context.Context, prober Prober, project string) models.Cont
 		env.ProjectNameValid = true
 	}
 	if prober == nil {
-		env.DockerDetail = "面板未启用主机探针"
-		env.ComposeDetail = env.DockerDetail
+		detail := models.Msg("container_probe_disabled", "面板未启用主机探针", nil)
+		env.DockerDetail = detail.Ref()
+		env.ComposeDetail = detail.Ref()
 		return env
 	}
 	out, err := prober.Run(ctx, "docker", "info", "--format", "{{.ServerVersion}}")
 	if err != nil {
 		env.DockerOK = false
-		env.DockerDetail = strings.TrimSpace(firstLine(string(out)))
-		if env.DockerDetail == "" {
-			env.DockerDetail = err.Error()
+		dockerDetail := models.Plain(strings.TrimSpace(firstLine(string(out))))
+		if dockerDetail.Text == "" {
+			dockerDetail = models.Plain(err.Error())
 		}
-		env.ComposeDetail = "Docker 守护进程不可达，compose 无从谈起"
+		env.DockerDetail = dockerDetail.Ref()
+		env.ComposeDetail = models.Msg("container_docker_unreachable", "Docker 守护进程不可达，compose 无从谈起", nil).Ref()
 		return env
 	}
 	env.DockerOK = true
 	out, err = prober.Run(ctx, "docker", "compose", "version", "--short")
 	if err != nil {
 		env.ComposeOK = false
-		env.ComposeDetail = strings.TrimSpace(firstLine(string(out)))
-		if env.ComposeDetail == "" {
-			env.ComposeDetail = err.Error()
+		composeDetail := models.Plain(strings.TrimSpace(firstLine(string(out))))
+		if composeDetail.Text == "" {
+			composeDetail = models.Plain(err.Error())
 		}
+		env.ComposeDetail = composeDetail.Ref()
 	} else {
 		env.ComposeOK = true
 	}
@@ -140,20 +143,35 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 	}
 	env := Environment(ctx, prober, req.ProjectName)
 
-	blockers := []string{}
+	blockers := []models.Message{}
 	if !env.DockerOK {
-		blockers = append(blockers, fmt.Sprintf("前置条件未满足：Docker 守护进程不可达（%s）；草稿保持不变，修复后重新检测", env.DockerDetail))
+		blockers = append(blockers, models.Msg(
+			"container_prereq_docker_unreachable",
+			fmt.Sprintf("前置条件未满足：Docker 守护进程不可达（%s）；草稿保持不变，修复后重新检测", models.MessageText(env.DockerDetail)),
+			map[string]any{"detail": models.MessageText(env.DockerDetail)}))
 	}
 	if env.DockerOK && !env.ComposeOK {
-		blockers = append(blockers, fmt.Sprintf("前置条件未满足：docker compose 不可用（%s）", env.ComposeDetail))
+		blockers = append(blockers, models.Msg(
+			"container_prereq_compose_unavailable",
+			fmt.Sprintf("前置条件未满足：docker compose 不可用（%s）", models.MessageText(env.ComposeDetail)),
+			map[string]any{"detail": models.MessageText(env.ComposeDetail)}))
 	}
 	if !env.ProjectNameValid {
-		blockers = append(blockers, fmt.Sprintf("Compose 项目名 %q 不符合命名约束（小写字母数字开头，仅 a-z0-9_-）", env.ProjectName))
+		blockers = append(blockers, models.Msg(
+			"container_project_name_invalid",
+			fmt.Sprintf("Compose 项目名 %q 不符合命名约束（小写字母数字开头，仅 a-z0-9_-）", env.ProjectName),
+			map[string]any{"project_name": env.ProjectName}))
 	}
 	if env.Collides {
-		blockers = append(blockers, fmt.Sprintf(
-			"项目名 %q 已存在（容器：%s；卷：%s）：换一个名字，或走导入流程",
-			env.ProjectName, joinOr(env.ExistingContainers), joinOr(env.ExistingVolumes)))
+		blockers = append(blockers, models.Msg(
+			"container_project_name_taken",
+			fmt.Sprintf("项目名 %q 已存在（容器：%s；卷：%s）：换一个名字，或走导入流程",
+				env.ProjectName, joinOr(env.ExistingContainers), joinOr(env.ExistingVolumes)),
+			map[string]any{
+				"project_name": env.ProjectName,
+				"containers":   append([]string{}, env.ExistingContainers...),
+				"volumes":      append([]string{}, env.ExistingVolumes...),
+			}))
 	}
 	blockers = append(blockers, selection.Blockers...)
 	blockers = append(blockers, preview.Blockers...)
@@ -186,7 +204,8 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 		image, digest, arch := resolveImage(sel)
 		if image == "" {
 			row.Blocked = true
-			row.BlockReason = "缺少兼容镜像或 Compose 服务映射（父级发布元数据未提供）：回到版本 / 父级选择修复"
+			row.BlockReason = models.Msg("container_image_mapping_missing",
+				"缺少兼容镜像或 Compose 服务映射（父级发布元数据未提供）：回到版本 / 父级选择修复", nil).Ref()
 		} else {
 			row.Image = image
 			row.Digest = digest
@@ -197,8 +216,15 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 			row.HostingDestination = destinationOf(preview, sel.Project)
 		}
 		services = append(services, row)
-		if row.Blocked && !row.BaseWebUI {
-			blockers = append(blockers, fmt.Sprintf("服务 %s：%s", sel.Project, row.BlockReason))
+		if row.Blocked && !row.BaseWebUI && row.BlockReason != nil {
+			blockers = append(blockers, models.Msg(
+				"container_service_blocked",
+				fmt.Sprintf("服务 %s：%s", sel.Project, row.BlockReason.Text),
+				map[string]any{
+					"project":     sel.Project,
+					"reason_code": row.BlockReason.Code,
+					"reason":      row.BlockReason.Text,
+				}))
 		}
 
 		for _, listener := range sel.Listeners {
@@ -236,8 +262,9 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 	// 执行支持归属 Cupbearer：选择性向导审阅的集合与挂载需要先落到
 	// compose override，再启用「应用编排」。
 	applyEnabled := false
-	applyNote := "待 Cupbearer 侧支持按审阅集合生成 compose override 后启用「应用编排」；" +
-		"现有容器触发按整栈操作，不等价于本审阅集合。"
+	applyNote := models.Msg("container_apply_note",
+		"待 Cupbearer 侧支持按审阅集合生成 compose override 后启用「应用编排」；"+
+			"现有容器触发按整栈操作，不等价于本审阅集合。", nil)
 
 	plan := &models.ContainerPlan{
 		Revision:     revision(env, selection.Selections, preview.Revision),
@@ -249,7 +276,8 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 		Blockers:     dedupeSorted(blockers),
 		ApplyEnabled: applyEnabled,
 		ApplyNote:    applyNote,
-		RunStepsNote: "运行与交付的 pull / create / start / health / SDK 发布 / 首页交接逐项检查点走执行账本（GET /api/operations/{id}/ledger）；失败的 pull 重试复用已验证镜像并保留既有卷。",
+		RunStepsNote: models.Msg("container_run_steps_note",
+			"运行与交付的 pull / create / start / health / SDK 发布 / 首页交接逐项检查点走执行账本（GET /api/operations/{id}/ledger）；失败的 pull 重试复用已验证镜像并保留既有卷。", nil),
 	}
 	if plan.Services == nil {
 		plan.Services = []models.ContainerService{}
@@ -257,16 +285,19 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 	return plan, nil
 }
 
-func selectionReason(sel models.ServiceSelection) string {
+func selectionReason(sel models.ServiceSelection) models.Message {
 	switch {
 	case sel.Locked:
-		return "锁定项：" + orDefault(sel.LockReason, "核心服务")
+		lockText := models.MessageText(sel.LockReason)
+		return models.Msg("container_reason_locked",
+			"锁定项："+orDefault(lockText, "核心服务"),
+			map[string]any{"lock_reason": lockText})
 	case sel.Required:
-		return "必需依赖闭包"
+		return models.Msg("container_reason_required_dependency", "必需依赖闭包", nil)
 	case sel.SDK != "":
-		return "声明 SDK 能力自动纳入"
+		return models.Msg("container_reason_sdk_declared", "声明 SDK 能力自动纳入", nil)
 	default:
-		return "操作员勾选"
+		return models.Msg("container_reason_operator_selected", "操作员勾选", nil)
 	}
 }
 
@@ -331,16 +362,22 @@ func directoryExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func dedupeSorted(items []string) []string {
+func dedupeSorted(items []models.Message) []models.Message {
 	seen := map[string]bool{}
-	out := []string{}
+	out := []models.Message{}
 	for _, item := range items {
-		if !seen[item] {
-			seen[item] = true
+		key := item.Code + "\x00" + item.Text
+		if !seen[key] {
+			seen[key] = true
 			out = append(out, item)
 		}
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Code != out[j].Code {
+			return out[i].Code < out[j].Code
+		}
+		return out[i].Text < out[j].Text
+	})
 	return out
 }
 

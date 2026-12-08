@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,7 +85,11 @@ type Request struct {
 }
 
 // InvalidInputError 表示请求参数非法（HTTP 400）。
+// Code/Params 是面向用户的结构化文案键（Message 键空间，snake_case）；
+// Message 保留中文原文作为回退。
 type InvalidInputError struct {
+	Code    string
+	Params  map[string]any
 	Message string
 	Err     error
 }
@@ -96,7 +101,22 @@ func (e *InvalidInputError) Error() string {
 	return e.Message
 }
 
+// Msg 返回该错误的结构化文案。
+func (e *InvalidInputError) Msg() models.Message {
+	return models.Msg(e.Code, e.Message, e.Params)
+}
+
 func (e *InvalidInputError) Unwrap() error { return e.Err }
+
+// errMessage 把内部 error 折叠为结构化文案（InvalidInputError 自带键，
+// 其余错误按原文回退）。
+func errMessage(err error) models.Message {
+	var invalid *InvalidInputError
+	if errors.As(err, &invalid) {
+		return invalid.Msg()
+	}
+	return models.Plain(err.Error())
+}
 
 // StalePreviewError 表示预览修订号与重新计算结果不一致（HTTP 409）。
 type StalePreviewError struct {
@@ -110,14 +130,18 @@ func (e *StalePreviewError) Error() string { return e.Message }
 // BlockedError 表示预览仍有未解决的阻断项，不能应用（HTTP 409）。
 type BlockedError struct {
 	Message  string
-	Blockers []string
+	Blockers []models.Message
 }
 
 func (e *BlockedError) Error() string {
 	if len(e.Blockers) == 0 {
 		return e.Message
 	}
-	return e.Message + "：" + strings.Join(e.Blockers, "；")
+	texts := make([]string, 0, len(e.Blockers))
+	for _, blocker := range e.Blockers {
+		texts = append(texts, blocker.Text)
+	}
+	return e.Message + "：" + strings.Join(texts, "；")
 }
 
 // mode 归一化并校验。
@@ -131,7 +155,10 @@ func (r Request) NormalizedMode() (string, error) {
 	case ModeBareMetal:
 		return ModeBareMetal, nil
 	}
-	return "", &InvalidInputError{Message: "mode 必须是 adopt（采纳）、restore（恢复）或 baremetal（全新部署）"}
+	return "", &InvalidInputError{
+		Code:    "settings_mode_invalid",
+		Message: "mode 必须是 adopt（采纳）、restore（恢复）或 baremetal（全新部署）",
+	}
 }
 
 // editSet 是操作员显式编辑的内部表示。
@@ -160,7 +187,7 @@ func parseEdits(raw json.RawMessage) (editSet, error) {
 	}
 	var outer map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &outer); err != nil {
-		return set, &InvalidInputError{Message: "edits 必须是 JSON 对象", Err: err}
+		return set, &InvalidInputError{Code: "settings_edits_not_object", Message: "edits 必须是 JSON 对象", Err: err}
 	}
 	for key, value := range outer {
 		var nested map[string]json.RawMessage
@@ -169,7 +196,10 @@ func parseEdits(raw json.RawMessage) (editSet, error) {
 			for field, rawValue := range nested {
 				text, err := scalarToString(rawValue)
 				if err != nil {
-					return set, &InvalidInputError{Message: fmt.Sprintf("edits.%s.%s 必须是标量值", key, field), Err: err}
+					return set, &InvalidInputError{
+						Code:    "settings_edits_field_not_scalar",
+						Params:  map[string]any{"project": key, "field": field},
+						Message: fmt.Sprintf("edits.%s.%s 必须是标量值", key, field), Err: err}
 				}
 				fields[field] = text
 			}
@@ -178,7 +208,10 @@ func parseEdits(raw json.RawMessage) (editSet, error) {
 		}
 		text, err := scalarToString(value)
 		if err != nil {
-			return set, &InvalidInputError{Message: fmt.Sprintf("edits.%s 必须是标量值或对象", key), Err: err}
+			return set, &InvalidInputError{
+				Code:    "settings_edits_key_not_scalar_or_object",
+				Params:  map[string]any{"key": key},
+				Message: fmt.Sprintf("edits.%s 必须是标量值或对象", key), Err: err}
 		}
 		set.bare[key] = text
 	}
@@ -262,7 +295,10 @@ func loadConfigDoc(path string) (configDoc, error) {
 		if os.IsNotExist(err) {
 			return out, nil
 		}
-		return out, &InvalidInputError{Message: fmt.Sprintf("读取服务配置 %s 失败", path), Err: err}
+		return out, &InvalidInputError{
+			Code:    "settings_service_config_read_failed",
+			Params:  map[string]any{"path": path},
+			Message: fmt.Sprintf("读取服务配置 %s 失败", path), Err: err}
 	}
 	sum := sha256.Sum256(data)
 	out.digest = hex.EncodeToString(sum[:])
@@ -273,7 +309,10 @@ func loadConfigDoc(path string) (configDoc, error) {
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return out, &InvalidInputError{Message: fmt.Sprintf("解析服务配置 %s 失败", path), Err: err}
+		return out, &InvalidInputError{
+			Code:    "settings_service_config_parse_failed",
+			Params:  map[string]any{"path": path},
+			Message: fmt.Sprintf("解析服务配置 %s 失败", path), Err: err}
 	}
 	if doc == nil {
 		doc = map[string]any{}
@@ -388,8 +427,12 @@ const (
 type fieldDef struct {
 	// Path 是服务内的字段路径，例如 install_dir / ports.http / config.database.password。
 	Path string
-	// Label 是界面展示名。
+	// Label 是界面展示名（中文回退文本）。
 	Label string
+	// LabelCode 是展示名的字典键（snake_case）；空表示未登记，按原文回退。
+	LabelCode string
+	// LabelParams 是展示名字典的插值参数。
+	LabelParams map[string]any
 	// Kind 区分固定字段与配置叶子字段。
 	Kind fieldKind
 	// Secret 标记凭据类字段（只输出掩码）。
@@ -556,6 +599,7 @@ func buildFieldDefs(ctx *serviceContext, mode string) []fieldDef {
 	defs = append(defs, fieldDef{
 		Path:        "install_dir",
 		Label:       "安装目录",
+		LabelCode:   "settings_field_label_install_dir",
 		Kind:        fieldWellKnown,
 		Required:    mode != ModeAdopt, // 采纳只是登记既有安装，目录未知不阻断。
 		Overridable: true,
@@ -566,6 +610,7 @@ func buildFieldDefs(ctx *serviceContext, mode string) []fieldDef {
 	defs = append(defs, fieldDef{
 		Path:        "public_url",
 		Label:       "公开地址",
+		LabelCode:   "settings_field_label_public_url",
 		Kind:        fieldWellKnown,
 		Overridable: true,
 		ConfigKey:   ctx.configKey("public_url", "server.public_url"),
@@ -575,6 +620,7 @@ func buildFieldDefs(ctx *serviceContext, mode string) []fieldDef {
 	defs = append(defs, fieldDef{
 		Path:        "hosting",
 		Label:       "托管归属",
+		LabelCode:   "settings_field_label_hosting",
 		Kind:        fieldWellKnown,
 		Overridable: true,
 		ConfigKey:   ctx.configKey("hosting"),
@@ -585,6 +631,7 @@ func buildFieldDefs(ctx *serviceContext, mode string) []fieldDef {
 		defs = append(defs, fieldDef{
 			Path:        "document_root",
 			Label:       "文档根",
+			LabelCode:   "settings_field_label_document_root",
 			Kind:        fieldWellKnown,
 			Overridable: true,
 			ConfigKey:   ctx.configKey("document_root"),
@@ -608,6 +655,8 @@ func buildFieldDefs(ctx *serviceContext, mode string) []fieldDef {
 			defs = append(defs, fieldDef{
 				Path:        "ports." + name,
 				Label:       "监听端口 " + name,
+				LabelCode:   "settings_field_label_port",
+				LabelParams: map[string]any{"name": name},
 				Kind:        fieldWellKnown,
 				Required:    true,
 				Overridable: true,
@@ -656,6 +705,8 @@ func resolveFields(ctx *serviceContext, mode string, edits editSet) {
 		def := fieldDef{
 			Path:        "config." + leaf,
 			Label:       leafLabel(leaf),
+			LabelCode:   "settings_field_label_config_leaf",
+			LabelParams: map[string]any{"leaf": leaf},
 			Kind:        fieldConfigLeaf,
 			Secret:      isSecretField(leaf),
 			Overridable: true,
@@ -671,7 +722,7 @@ func resolveField(ctx *serviceContext, def fieldDef, edits editSet) resolvedFiel
 	out := resolvedField{
 		ResolvedField: models.ResolvedField{
 			Path:        qualifiedPath(ctx.entry.Project, def.Path),
-			Label:       def.Label,
+			Label:       models.Msg(def.LabelCode, def.Label, def.LabelParams),
 			Secret:      def.Secret,
 			Overridable: def.Overridable,
 		},
@@ -698,6 +749,7 @@ func resolveField(ctx *serviceContext, def fieldDef, edits editSet) resolvedFiel
 			out.Effective, out.HasEffective = edited, true
 			out.Source = models.SourceOperatorEdit
 			out.Origin = "操作员显式编辑"
+			out.OriginCode = "settings_origin_operator_edit"
 			out.Changed = !ok || inherited != edited
 		}
 	}

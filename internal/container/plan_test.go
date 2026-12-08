@@ -15,7 +15,17 @@ import (
 	"testing"
 
 	"Cupbearer-WebUI/internal/container"
+	"Cupbearer-WebUI/internal/models"
 )
+
+// messageTexts 把结构化文案折叠为回退文本串（测试断言用）。
+func messageTexts(items []models.Message) string {
+	texts := make([]string, 0, len(items))
+	for _, item := range items {
+		texts = append(texts, item.Text)
+	}
+	return strings.Join(texts, "\n")
+}
 
 // fakeProber 是按命令前缀应答的探针替身。
 type fakeProber struct {
@@ -118,8 +128,8 @@ func TestEnvironmentProbesAndCollision(t *testing.T) {
 	if broken.DockerOK {
 		t.Errorf("守护进程不可达应标记失败")
 	}
-	if !strings.Contains(broken.DockerDetail, "Docker daemon") {
-		t.Errorf("失败前置条件应可复述: %q", broken.DockerDetail)
+	if !strings.Contains(models.MessageText(broken.DockerDetail), "Docker daemon") {
+		t.Errorf("失败前置条件应可复述: %+v", broken.DockerDetail)
 	}
 	if broken.ComposeOK {
 		t.Errorf("Docker 不可达时 compose 不应为可用")
@@ -149,7 +159,7 @@ func TestPlanBlocksMissingImagesButKeepsBaseWebUI(t *testing.T) {
 			webui = i
 		}
 	}
-	if !plan.Services[core].Blocked || !strings.Contains(plan.Services[core].BlockReason, "镜像") {
+	if !plan.Services[core].Blocked || !strings.Contains(models.MessageText(plan.Services[core].BlockReason), "镜像") {
 		t.Errorf("缺父级发布元数据的服务行应被阻断并指向镜像/映射: %+v", plan.Services[core])
 	}
 	if !plan.Services[webui].BaseWebUI {
@@ -158,10 +168,10 @@ func TestPlanBlocksMissingImagesButKeepsBaseWebUI(t *testing.T) {
 	if plan.ApplyEnabled {
 		t.Errorf("选择性容器执行支持未就绪前不得启用「应用编排」")
 	}
-	if plan.ApplyNote == "" || plan.RunStepsNote == "" {
+	if plan.ApplyNote.Text == "" || plan.RunStepsNote.Text == "" {
 		t.Errorf("应说明应用编排与运行交付的边界")
 	}
-	joined := strings.Join(plan.Blockers, "\n")
+	joined := messageTexts(plan.Blockers)
 	if !strings.Contains(joined, "hrpauth") {
 		t.Errorf("阻断项应点名被阻断服务: %v", plan.Blockers)
 	}
@@ -228,7 +238,7 @@ func TestPlanRevisionTracksInputs(t *testing.T) {
 	if third.Revision == first.Revision {
 		t.Errorf("占用情况变化必须使计划修订失效")
 	}
-	if !strings.Contains(strings.Join(third.Blockers, "\n"), "已存在") {
+	if !strings.Contains(messageTexts(third.Blockers), "已存在") {
 		t.Errorf("占用冲突应进入阻断项: %v", third.Blockers)
 	}
 }
@@ -239,7 +249,7 @@ func TestPlanRuntimeMissingKeepsDraftIntact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("运行时缺失不是传输错误: %v", err)
 	}
-	if !strings.Contains(strings.Join(plan.Blockers, "\n"), "Docker") {
+	if !strings.Contains(messageTexts(plan.Blockers), "Docker") {
 		t.Errorf("应给出失败的前置条件: %v", plan.Blockers)
 	}
 	// 探针只读：不得出现任何 mutating 命令。
