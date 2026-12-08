@@ -17,7 +17,7 @@ import {
   Th,
   type BadgeTone,
 } from "@ha/ui";
-import { api, managerLabel, type DeployManifests, type DeployValidation } from "../api";
+import { api, managerLabel, pairedMessages, type DeployManifests, type DeployValidation } from "../api";
 import type { DeployPath } from "./state";
 import DiscoverySection from "./DiscoverySection";
 
@@ -274,7 +274,7 @@ export default function SourceStep({ path }: { path: DeployPath | null }) {
           <h3 className="mb-2 text-lg font-semibold text-ink">{t("sourceStep.validationErrors", { n: validation.errors.length })}</h3>
           <Inset className="px-5 py-4">
             <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-danger">
-              {validation.errors.map((line, index) => (
+              {pairedMessages(validation.errors, validation.error_messages).map((line, index) => (
                 <li key={index}>{line}</li>
               ))}
             </ul>
@@ -287,7 +287,7 @@ export default function SourceStep({ path }: { path: DeployPath | null }) {
           <h3 className="mb-2 text-lg font-semibold text-ink">{t("sourceStep.validationWarnings", { n: validation.warnings.length })}</h3>
           <Inset className="px-5 py-4">
             <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-warn">
-              {validation.warnings.map((line, index) => (
+              {pairedMessages(validation.warnings, validation.warning_messages).map((line, index) => (
                 <li key={index}>{line}</li>
               ))}
             </ul>

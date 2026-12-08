@@ -28,6 +28,8 @@ import {
   isDeployable,
   managerLabel,
   messageText,
+  pairedMessages,
+  detailText,
   processManagerLabel,
   processManagers,
   type ApiFailure,
@@ -236,7 +238,7 @@ function ErrorPayload({ failure }: { failure: ApiFailure }) {
             {t("errorPayload.validationErrors")}
           </div>
           <ul className="list-disc space-y-1 pl-5 text-sm text-danger">
-            {data!.errors!.map((line, index) => (
+            {pairedMessages(data!.errors, data!.error_messages).map((line, index) => (
               <li key={index} className="font-mono">
                 {line}
               </li>
@@ -276,7 +278,7 @@ function CheckRows({ title, rows, tone }: { title: string; rows: PreflightReport
         {rows.map((row, index) => (
           <li key={index} className="text-sm leading-relaxed">
             <span className="font-mono text-ink">{row.project ? `${row.project} · ` : ""}{row.name}</span>
-            <span className={`block font-mono text-sm ${toneClass}`}>{row.detail}</span>
+            <span className={`block font-mono text-sm ${toneClass}`}>{detailText(row.detail, row.detail_code, row.detail_params)}</span>
           </li>
         ))}
       </ul>
@@ -686,7 +688,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                     {t("diagnostics.errorList", { n: validation.errors.length })}
                   </div>
                   <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-danger">
-                    {validation.errors.map((line, index) => (
+                    {pairedMessages(validation.errors, validation.error_messages).map((line, index) => (
                       <li key={index}>{line}</li>
                     ))}
                   </ul>
@@ -698,7 +700,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                     {t("diagnostics.warningList", { n: validation.warnings.length })}
                   </div>
                   <ul className="list-disc space-y-1 pl-5 font-mono text-sm text-warn">
-                    {validation.warnings.map((line, index) => (
+                    {pairedMessages(validation.warnings, validation.warning_messages).map((line, index) => (
                       <li key={index}>{line}</li>
                     ))}
                   </ul>
@@ -776,7 +778,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                                   <div>{t("services.declaredManager", { label: managerLabel(declared.manager, declared.kind) })}</div>
                                 ) : null}
                                 {declared?.source_path ? <div className="font-mono">{declared.source_path}</div> : null}
-                                {project.detail ? <div>{project.detail}</div> : null}
+                                {project.detail ? <div>{detailText(project.detail, project.detail_code, project.detail_params)}</div> : null}
                               </div>
                             </details>
                           </Td>
@@ -898,7 +900,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                     <div>
                       <div className="font-semibold">{t("runs.notesTitle")}</div>
                       <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-                        {runDetail.notes.map((note, index) => (
+                        {pairedMessages(runDetail.notes, runDetail.note_messages).map((note, index) => (
                           <li key={index}>{note}</li>
                         ))}
                       </ul>
@@ -940,7 +942,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                         </span>
                       </div>
                       {result.detail ? (
-                        <div className="mt-2 font-mono text-sm text-ink-muted">{result.detail}</div>
+                        <div className="mt-2 font-mono text-sm text-ink-muted">{detailText(result.detail, result.detail_code, result.detail_params)}</div>
                       ) : null}
                       {result.steps && result.steps.length > 0 ? (
                         <div className="mt-3 space-y-1.5">
@@ -949,7 +951,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                               <span className={step.ok ? "text-ok" : "text-danger"}>{step.ok ? "✓" : "✗"}</span>
                               <span className="font-mono text-ink-muted">{step.name}</span>
                               {step.detail ? (
-                                <span className="break-all font-mono text-ink-faint">— {step.detail}</span>
+                                <span className="break-all font-mono text-ink-faint">— {detailText(step.detail, step.detail_code, step.detail_params)}</span>
                               ) : null}
                             </div>
                           ))}

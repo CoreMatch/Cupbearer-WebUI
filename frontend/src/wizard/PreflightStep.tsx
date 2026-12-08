@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Panel, Spinner } from "@ha/ui";
-import { api, type CheckResult, type PreflightReport } from "../api";
+import { api, detailText, type CheckResult, type PreflightReport } from "../api";
 
 // 第 5 步：预检。Cupbearer 的一次性前置检查（分级 blocker/warning）；
 // 每个阻断项附"怎么办"，失败不只丢错误码。
@@ -15,7 +15,7 @@ export default function PreflightStep({ onResult }: { onResult: (passed: boolean
   // 阻断项名 → 可执行的下一步。未命中的回落到通用指引（detail 本身带
   // 具体路径/端口，不吞细节）。
   function hintFor(blocker: CheckResult): string {
-    const detail = blocker.detail ?? "";
+    const detail = detailText(blocker.detail, blocker.detail_code, blocker.detail_params);
     switch (blocker.name) {
       case "tinyvisor":
         return t("preflight.hintTinyvisor");
@@ -109,7 +109,7 @@ export default function PreflightStep({ onResult }: { onResult: (passed: boolean
                         {blocker.name}
                       </span>
                     </div>
-                    <div className="mt-1 break-words font-mono text-sm text-danger">{blocker.detail}</div>
+                    <div className="mt-1 break-words font-mono text-sm text-danger">{detailText(blocker.detail, blocker.detail_code, blocker.detail_params)}</div>
                     <div className="mt-2 text-sm text-ink">
                       <span className="font-semibold text-warn">{t("preflight.whatToDo")}</span>
                       {hintFor(blocker)}
@@ -131,7 +131,7 @@ export default function PreflightStep({ onResult }: { onResult: (passed: boolean
                       {warning.project ? `${warning.project} · ` : ""}
                       {warning.name}
                     </span>
-                    <span className="break-words font-mono text-ink-muted">{warning.detail}</span>
+                    <span className="break-words font-mono text-ink-muted">{detailText(warning.detail, warning.detail_code, warning.detail_params)}</span>
                   </div>
                 ))}
               </div>

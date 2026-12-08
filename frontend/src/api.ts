@@ -67,16 +67,32 @@ export type DiscoveryCandidate = {
   confidence: string;
   evidence: string[];
   blockers: string[];
+  // i18n 伴生：与 blockers 同序的结构化文案（discovery_blocker_ 前缀）。
+  blocker_messages?: BackendMessage[];
   importable: boolean;
   settings?: { config: string; port: number; public_origin?: string; version: string; revision: string };
   settings_error?: string;
+  // settings_error 的结构化伴生（discovery_settings_ 前缀）。
+  settings_code?: string;
+  settings_params?: Record<string, unknown>;
   existing_manifest: boolean;
   imported: boolean;
 };
 
 export type DiscoveryReport = {
   generated_at: string;
-  roots: { root: string; discovery_depth: number; candidates: DiscoveryCandidate[]; errors: string[]; truncated: boolean }[];
+  roots: {
+    root: string;
+    discovery_depth: number;
+    candidates: DiscoveryCandidate[];
+    errors: string[];
+    // i18n 伴生：与 errors 同序的结构化文案（无 code 时为纯回退 text）。
+    error_messages?: BackendMessage[];
+    truncated: boolean;
+  }[];
+  // 发现链路自身的告警（环境读取失败等），与 warning_messages 同序。
+  warnings?: string[];
+  warning_messages?: BackendMessage[];
 };
 
 export type DiscoveryPreview = { report: DiscoveryReport; warnings: string[] };
@@ -95,13 +111,24 @@ export type DiscoveryImportRequest = { root: string; items?: DiscoveryImportItem
 
 export type DiscoveryImportResult = {
   imported: { project: string; source_path: string }[];
-  skipped: { directory: string; project?: string; reason: string }[];
+  skipped: {
+    directory: string;
+    project?: string;
+    reason: string;
+    // reason 的结构化伴生（discovery_import_skip_ 前缀）。
+    reason_code?: string;
+    reason_params?: Record<string, unknown>;
+  }[];
 };
 
 export type DeployValidation = {
   ok: boolean;
   errors: string[];
   warnings: string[];
+  // i18n 伴生：与 errors / warnings 同序的结构化文案（validate_ 前缀），
+  // 逐条 {code, params, text}；缺登记时 messageText 回退 text 原文。
+  error_messages?: BackendMessage[];
+  warning_messages?: BackendMessage[];
 };
 
 export type DeployProjectStatus = {
@@ -115,6 +142,9 @@ export type DeployProjectStatus = {
   tinyvisor_state?: string;
   healthy?: boolean;
   detail?: string;
+  // detail 的 i18n 结构化伴生（run_ / container_ / docker_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
 };
 
 export type ProcessManagerStatus = {
@@ -147,6 +177,9 @@ export type RunStep = {
   name: string;
   ok: boolean;
   detail?: string;
+  // detail 的 i18n 结构化伴生（run_ / container_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
 };
 
 // outcome 取值：pending | up-to-date | deployed | rolled-back | reachable |
@@ -155,6 +188,9 @@ export type RunProjectResult = {
   project: string;
   outcome: string;
   detail?: string;
+  // detail 的 i18n 结构化伴生（run_ / container_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
   declared_version: string;
   active_version?: string;
   steps?: RunStep[];
@@ -168,6 +204,9 @@ export type CheckResult = {
   level?: string; // blocker | warning
   ok: boolean;
   detail: string;
+  // detail 的 i18n 结构化伴生（preflight_ / validate_ 前缀）。
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
 };
 
 export type PreflightReport = {
@@ -189,6 +228,8 @@ export type Run = {
   results: Record<string, RunProjectResult>;
   preflight?: PreflightReport;
   notes?: string[];
+  // 与 notes 同序的结构化文案（带 code 可字典翻译，无 code 为纯回退）。
+  note_messages?: BackendMessage[];
   started_at: string;
   finished_at?: string;
 };
@@ -215,6 +256,9 @@ export type ManagerGateRejection = {
 // 结构化错误文案）。
 export type UpstreamErrorData = {
   errors?: string[];
+  // 与 errors 同序的结构化文案（validate_ 前缀；上游接线前为缺省，
+  // pairedMessages 长度不符时自动回落 errors 原文）。
+  error_messages?: BackendMessage[];
   preflight?: PreflightReport;
   rejections?: ManagerGateRejection[];
   // 初始化向导：逐项字段人话错误（必填缺失当场拦截）。
@@ -273,6 +317,33 @@ export function messageText(m: BackendMessage | null | undefined): string {
     });
   }
   return m.text ?? "";
+}
+
+// 结构化伴生数组与字符串数组按下标配对：仅当伴生数组存在且长度一致时，
+// 逐条走 messageText（命中字典用当前语言，未登记回退 text）；否则整体回
+// 落原字符串数组——绝不按 index 硬套错位数组。
+export function pairedMessages(
+  texts: string[] | undefined,
+  messages: BackendMessage[] | undefined,
+): string[] {
+  const list = texts ?? [];
+  if (messages && messages.length === list.length) {
+    return list.map((_, index) => messageText(messages[index]));
+  }
+  return list;
+}
+
+// 单条 detail 与其结构化伴生（detail_code / detail_params）配对渲染：有 code
+// 时走字典（缺登记回退 detail 原文），无 code 时原样返回 detail。
+export function detailText(
+  detail: string | undefined,
+  code?: string,
+  params?: Record<string, unknown>,
+): string {
+  if (code) {
+    return messageText({ code, params, text: detail });
+  }
+  return detail ?? "";
 }
 
 // 失败信封 → ApiError：message 在进入界面文案链路前就按 code 本地化
