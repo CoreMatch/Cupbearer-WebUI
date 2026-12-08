@@ -14,6 +14,7 @@ export default function DeployVersionPicker({
   disabled: boolean;
 }) {
   const versions = entry.available_versions ?? [];
+  const defaultTarget = entry.artifact_source === "grail" ? "按 Grail 清单解析" : entry.service_version;
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <span className="font-mono text-ink-faint">当前 {active || "—"}</span>
@@ -25,11 +26,11 @@ export default function DeployVersionPicker({
           value={value}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">默认版本 · {entry.service_version}</option>
+          <option value="">默认版本 · {defaultTarget}</option>
           {versions.map((version) => <option key={version} value={version}>{version}</option>)}
         </select>
       ) : (
-        <span className="font-mono text-ink-faint">默认 {entry.service_version}</span>
+        <span className="font-mono text-ink-faint">默认 {defaultTarget}</span>
       )}
     </div>
   );

@@ -344,6 +344,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
   const runDetailRequest = useRef(0);
 
   const [deployMode, setDeployMode] = useState<"baremetal" | "container" | null>(null);
+  const [upgradeProject, setUpgradeProject] = useState<string | null>(null);
   const [deployScope, setDeployScope] = useState<"selected" | "all" | null>(null);
   const [deployChannel, setDeployChannel] = useState<string | null>(null);
   const [deploySelection, setDeploySelection] = useState<string[]>([]);
@@ -491,13 +492,14 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
     );
   }
 
-  function openDeployDialog(mode: "baremetal" | "container") {
+  function openDeployDialog(mode: "baremetal" | "container", project?: string) {
     setTriggerFailure(null);
-    setDeploySelection([]);
+    setUpgradeProject(project ?? null);
+    setDeploySelection(project ? [project] : []);
     setTargetVersions({});
     setDeployDryRun(false);
     setDeployAutoRollback(true);
-    setDeployScope(null);
+    setDeployScope(project ? "selected" : null);
     setDeployChannel(null);
     setDeployMode(mode);
   }
@@ -520,6 +522,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
   }
 
   const selectedDeployProjects = deployableProjects.filter((entry) => deploySelection.includes(entry.project));
+  const upgradeEntry = selectedDeployProjects.find((entry) => entry.project === upgradeProject);
   const deployProjects = deployScope === "all" ? deployableProjects : deployScope === "selected" ? selectedDeployProjects : [];
   const deployCount = deployProjects.length;
   const usesGrail = deployProjects.some((entry) => entry.artifact_source === "grail");
@@ -745,7 +748,8 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
                   <tbody>
                     {[...statusByProject.values()].sort((a, b) => Number(b.healthy === false) - Number(a.healthy === false)).map((project) => {
                       const declared = manifestByProject.get(project.project);
-                      const actionable = canOperate && declared?.can_rollback === true;
+                      const canUpgrade = canOperate && declared?.can_deploy === true;
+                      const canRollback = canOperate && declared?.can_rollback === true;
                       const versionDiffers = project.declared_version && project.declared_version !== project.active_version;
                       return (
                         <tr key={project.project}>
@@ -771,9 +775,18 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
                             <div className="font-mono">{project.active_version || "—"}</div>
                             {versionDiffers ? <div className="text-xs text-ink-muted">声明 {project.declared_version}</div> : null}
                           </Td>
-                          <Td>{actionable ? (
-                            <Button variant="outline" size="sm" onClick={() => openRollbackDialog(project.project)}>回滚</Button>
-                          ) : <span className="text-sm text-ink-faint">{canOperate && declared?.can_deploy ? "—" : "只读"}</span>}</Td>
+                          <Td>{canUpgrade || canRollback ? (
+                            <div className="flex flex-wrap gap-2">
+                              {canUpgrade ? (
+                                <Button variant="outline" size="sm" onClick={() => openDeployDialog("baremetal", project.project)}>
+                                  版本与升级
+                                </Button>
+                              ) : null}
+                              {canRollback ? (
+                                <Button variant="outline" size="sm" onClick={() => openRollbackDialog(project.project)}>回滚</Button>
+                              ) : null}
+                            </div>
+                          ) : <span className="text-sm text-ink-faint">只读</span>}</Td>
                         </tr>
                       );
                     })}
@@ -947,7 +960,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
       <Dialog
         open={deployMode !== null}
         onClose={() => { if (!triggerBusy) setDeployMode(null); }}
-        title={deployMode === "container" ? "部署容器栈" : "发起部署"}
+        title={upgradeProject ? `版本与升级 · ${upgradeEntry?.display_name || upgradeProject}` : deployMode === "container" ? "部署容器栈" : "发起部署"}
         wide
         footer={
           <>
@@ -956,7 +969,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
             </Button>
             <Button variant="primary" onClick={() => void submitDeploy()} disabled={triggerBusy || (deployMode === "baremetal" && deployCount === 0)}>
               {triggerBusy ? <Spinner size={16} /> : null}
-              {deployMode === "container" ? "启动容器栈" : deployCount ? `${deployDryRun ? "演练" : "部署"} ${deployCount} 个项目` : "请选择部署范围"}
+              {deployMode === "container" ? "启动容器栈" : upgradeProject ? (deployDryRun ? "演练升级" : "确认升级") : deployCount ? `${deployDryRun ? "演练" : "部署"} ${deployCount} 个项目` : "请选择部署范围"}
             </Button>
           </>
         }
@@ -966,7 +979,7 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
           <p className="text-sm text-ink-muted">Cupbearer 将按 Compose 模板启动整套容器服务。</p>
         ) : (
           <div className="space-y-5">
-            <fieldset className="space-y-2">
+            {!upgradeProject ? <fieldset className="space-y-2">
               <legend className="font-semibold text-ink">部署范围</legend>
               <label className="flex gap-2">
                 <input type="radio" name="deploy-scope" checked={deployScope === "selected"} onChange={() => setDeployScope("selected")} disabled={triggerBusy} />
@@ -976,9 +989,22 @@ export default function OrchestrationView({ canOperate }: { canOperate: boolean 
                 <input type="radio" name="deploy-scope" checked={deployScope === "all"} onChange={() => setDeployScope("all")} disabled={triggerBusy} />
                 全部可部署项目（{deployableProjects.length} 个）
               </label>
-            </fieldset>
+            </fieldset> : null}
             {usesGrail ? <div className="text-sm text-ink-muted">Grail 发布通道 {deployChannel ?? "读取中…"}</div> : null}
-            {deployScope === "selected" ? (
+            {upgradeEntry ? (
+              <div className="space-y-2">
+                {upgradeEntry.artifact_source === "local_path" ? (
+                  <div className="text-sm text-ink-muted">产物来源为本地文件。可选版本由项目清单登记。</div>
+                ) : null}
+                <DeployVersionPicker
+                  entry={upgradeEntry}
+                  active={statusByProject.get(upgradeEntry.project)?.active_version}
+                  value={targetVersions[upgradeEntry.project] ?? ""}
+                  disabled={triggerBusy}
+                  onChange={(version) => setTargetVersions({ [upgradeEntry.project]: version })}
+                />
+              </div>
+            ) : !upgradeProject && deployScope === "selected" ? (
               <div>
                 <div className="space-y-2">
                   {deployableProjects.map((entry) => {
