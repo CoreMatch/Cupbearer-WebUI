@@ -9,8 +9,10 @@
 // 本组件是纯展示：不发请求、不读本地存储、不触发任何副作用。
 
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Panel } from "@ha/ui";
 import { CircleCheck, Copy, ExternalLink, TriangleAlert } from "lucide-react";
+import i18n from "../i18n";
 import { hostingOwnerLabel } from "./ServiceSelectionList";
 import { verifyOperationHomepage } from "../api";
 import type { HomepageVerification } from "../api";
@@ -23,24 +25,28 @@ export type ReceiptViewProps = {
   onVerification?: (result: HomepageVerification) => void;
 };
 
-const OPERATION_KIND_LABEL: Record<OperationKind, string> = {
-  baremetal: "全新裸金属部署",
-  import: "导入既有安装",
+// 操作种类 / 模式 → firstrun 命名空间内的文案 key。
+const OPERATION_KIND_KEY: Record<OperationKind, string> = {
+  baremetal: "receipt.kindBaremetal",
+  import: "receipt.kindImport",
 };
 
-const OPERATION_MODE_LABEL: Record<OperationMode, string> = {
-  adopt: "采纳既有安装",
-  restore: "恢复既有部署",
+const OPERATION_MODE_KEY: Record<OperationMode, string> = {
+  adopt: "receipt.modeAdopt",
+  restore: "receipt.modeRestore",
 };
 
-/** 操作种类的中文名。 */
+/** 操作种类的显示名。 */
 export function operationKindLabel(kind: OperationKind): string {
-  return OPERATION_KIND_LABEL[kind] ?? "未知操作";
+  const key = OPERATION_KIND_KEY[kind];
+  return key ? i18n.t(`firstrun:${key}`) : i18n.t("firstrun:receipt.kindUnknown");
 }
 
-/** 操作模式的中文名；裸金属分支没有模式。 */
+/** 操作模式的显示名；裸金属分支没有模式。 */
 export function operationModeLabel(mode: OperationMode | ""): string {
-  return mode ? OPERATION_MODE_LABEL[mode] ?? "未知模式" : "不适用（全新部署分支）";
+  if (!mode) return i18n.t("firstrun:receipt.modeNotApplicable");
+  const key = OPERATION_MODE_KEY[mode];
+  return key ? i18n.t(`firstrun:${key}`) : i18n.t("firstrun:receipt.modeUnknown");
 }
 
 // 粗判：主页地址里出现 SDK Handler 的字样时，提醒操作员核对。这只是提示，
@@ -59,6 +65,7 @@ function formatTime(value?: string): string {
 }
 
 export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
+  const { t } = useTranslation("firstrun");
   const [verification, setVerification] = useState<HomepageVerification | null>(null);
   const [verifyPending, setVerifyPending] = useState(false);
   const [verifyError, setVerifyError] = useState("");
@@ -90,34 +97,34 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       <Panel className="px-5 py-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-ink">开荒完成回执</h3>
+            <h3 className="text-base font-bold text-ink">{t("receipt.title")}</h3>
             <Badge tone="accent">{operationKindLabel(receipt.kind)}</Badge>
             <Badge tone="info">{operationModeLabel(receipt.mode)}</Badge>
           </div>
           <Badge tone="ok">
             <CircleCheck size={14} strokeWidth={2} aria-hidden />
-            已完成
+            {t("receipt.completed")}
           </Badge>
         </div>
         <dl className="mt-3 grid gap-3 md:grid-cols-2">
           <div>
-            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">操作 ID</dt>
+            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{t("receipt.operationId")}</dt>
             <dd className="mt-1 break-all font-mono text-sm text-ink">{receipt.operation_id}</dd>
           </div>
           <div>
-            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">完成时间</dt>
+            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{t("receipt.completedAt")}</dt>
             <dd className="mt-1 break-all font-mono text-sm text-ink">{receipt.completed_at}</dd>
           </div>
           <div>
-            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">托管归属</dt>
+            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{t("receipt.hosting")}</dt>
             <dd className="mt-1 text-sm text-ink">
-              {hostingOwner ? hostingOwnerLabel(hostingOwner) : "未记录"}
+              {hostingOwner ? hostingOwnerLabel(hostingOwner) : t("receipt.hostingUnrecorded")}
             </dd>
           </div>
           <div>
-            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">公开地址</dt>
+            <dt className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{t("receipt.publicUrl")}</dt>
             <dd className="mt-1 break-all font-mono text-sm text-ink">
-              {receipt.public_url || "（无）"}
+              {receipt.public_url || t("shared.noneValue")}
             </dd>
           </div>
         </dl>
@@ -126,8 +133,8 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       {/* 主页：给操作员的那一个 */}
       <div className="rounded-lg border border-accent/40 bg-accent/5 px-5 py-5">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-bold text-ink">给操作员的主页</h3>
-          {effectiveVerified ? <Badge tone="ok">主页已验证</Badge> : <Badge tone="warn">主页未验证</Badge>}
+          <h3 className="text-base font-bold text-ink">{t("receipt.homeTitle")}</h3>
+          {effectiveVerified ? <Badge tone="ok">{t("receipt.homeVerified")}</Badge> : <Badge tone="warn">{t("receipt.homeUnverified")}</Badge>}
         </div>
         {homepage ? (
           <a
@@ -140,16 +147,15 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
             <ExternalLink size={16} strokeWidth={1.75} aria-hidden />
           </a>
         ) : (
-          <p className="mt-2 text-sm text-ink-muted">回执没有给出主页地址。</p>
+          <p className="mt-2 text-sm text-ink-muted">{t("receipt.noHomepage")}</p>
         )}
         <p className="mt-2 text-sm text-ink-muted">
-          这是配置好的 Armorial 应用主页，不是 Cupbearer 登录页，也不是 SDK Handler
-          控制端点；请把它交给操作员使用。
+          {t("receipt.homeIntro")}
         </p>
         {homepageSuspicious ? (
           <div className="mt-3 flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
             <TriangleAlert size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" aria-hidden />
-            <span>这个地址看起来像 SDK Handler 的控制端点，请核对它确实是 Armorial 应用主页。</span>
+            <span>{t("receipt.homeSuspicious")}</span>
           </div>
         ) : null}
       </div>
@@ -158,8 +164,8 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       {(receipt.missing_components ?? []).length > 0 ? (
         <Panel className="border-warn/40 px-5 py-5">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-ink">已接管 · 组件待补齐</h3>
-            <Badge tone="warn">{receipt.missing_components!.length} 项缺口</Badge>
+            <h3 className="text-base font-bold text-ink">{t("receipt.gapsTitle")}</h3>
+            <Badge tone="warn">{t("receipt.gapsCount", { n: receipt.missing_components!.length })}</Badge>
           </div>
           <div className="mt-3 space-y-2">
             {(receipt.missing_components ?? []).map((gap) => (
@@ -169,15 +175,14 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
               >
                 <span className="font-mono font-semibold text-ink">{gap.project}</span>
                 <Badge tone="warn">
-                  {gap.project === "ha-webui-sdkhandler" ? "缺少 SDK Handler" : "缺少组件"}
+                  {gap.project === "ha-webui-sdkhandler" ? t("receipt.missingSdkHandler") : t("receipt.missingComponent")}
                 </Badge>
                 <span className="text-ink-muted">{gap.reason}</span>
               </div>
             ))}
           </div>
           <p className="mt-3 text-sm text-ink-muted">
-            服务已按观察到的安装注册；关闭本回执不影响登记。用「补齐部署」开一份独立草稿，
-            预选缺失组件与其必需依赖。
+            {t("receipt.gapsNote")}
           </p>
         </Panel>
       ) : null}
@@ -185,38 +190,38 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       {/* 外部托管下的两种独立时间戳结果 + 动作 */}
       {isExternalHosting || (receipt.missing_components ?? []).length > 0 ? (
         <Panel className="px-5 py-5">
-          <h3 className="text-base font-bold text-ink">外部托管交接状态</h3>
+          <h3 className="text-base font-bold text-ink">{t("receipt.handoffTitle")}</h3>
           <div className="mt-3 space-y-2">
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-base px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">静态文件已发布</span>
-              {filesReady ? <Badge tone="ok">已发布</Badge> : <Badge tone="neutral">未发布</Badge>}
-              <span className="text-ink-faint">时间：{formatTime(receipt.files_published_at)}</span>
+              <span className="font-semibold text-ink">{t("receipt.filesPublished")}</span>
+              {filesReady ? <Badge tone="ok">{t("receipt.published")}</Badge> : <Badge tone="neutral">{t("receipt.notPublished")}</Badge>}
+              <span className="text-ink-faint">{t("receipt.timeLabel", { time: formatTime(receipt.files_published_at) })}</span>
               {receipt.published_root ? (
                 <span className="break-all font-mono text-ink-muted">{receipt.published_root}</span>
               ) : null}
               {receipt.published_revision ? (
-                <Badge tone="info">修订 {receipt.published_revision}</Badge>
+                <Badge tone="info">{t("receipt.revisionBadge", { revision: receipt.published_revision })}</Badge>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-base px-3 py-2 text-sm">
               <span className="font-semibold text-ink">
-                {effectiveVerified ? "首页已验证" : "首页待验证"}
+                {effectiveVerified ? t("receipt.homepageVerifiedLabel") : t("receipt.homepagePendingLabel")}
               </span>
-              {effectiveVerified ? <Badge tone="ok">已验证</Badge> : <Badge tone="warn">待验证</Badge>}
-              <span className="text-ink-faint">最近检查：{formatTime(effectiveCheckedAt)}</span>
+              {effectiveVerified ? <Badge tone="ok">{t("receipt.verifyBadgeDone")}</Badge> : <Badge tone="warn">{t("receipt.verifyBadgePending")}</Badge>}
+              <span className="text-ink-faint">{t("receipt.lastCheck", { time: formatTime(effectiveCheckedAt) })}</span>
               {effectiveVerified ? (
-                <span className="text-ink-faint">验证通过：{formatTime(effectiveVerifiedAt)}</span>
+                <span className="text-ink-faint">{t("receipt.verifiedAt", { time: formatTime(effectiveVerifiedAt) })}</span>
               ) : null}
             </div>
             {effectiveNote ? (
-              <p className="text-sm text-ink-muted">最近一次验证结论：{effectiveNote}</p>
+              <p className="text-sm text-ink-muted">{t("receipt.lastVerdict", { note: effectiveNote })}</p>
             ) : null}
             {filesReady && !effectiveVerified ? (
               <p className="text-sm text-warn">
-                当前只有「静态文件已发布」：产物已备好，但主页尚未验证通过。
+                {t("receipt.onlyFilesReady")}
               </p>
             ) : null}
-            {verifyError ? <p className="text-sm text-warn">验证请求失败：{verifyError}</p> : null}
+            {verifyError ? <p className="text-sm text-warn">{t("receipt.verifyFailed", { error: verifyError })}</p> : null}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {receipt.published_root ? (
@@ -230,7 +235,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
                 }}
               >
                 <Copy size={14} strokeWidth={2} aria-hidden />
-                {copiedRoot ? "已复制" : "复制网站根目录"}
+                {copiedRoot ? t("receipt.copied") : t("receipt.copyRoot")}
               </Button>
             ) : null}
             {homepage ? (
@@ -240,7 +245,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
                 rel="noreferrer noopener"
                 className="inline-flex items-center gap-1 rounded-md border border-edge bg-base px-3 py-1.5 text-sm text-accent"
               >
-                访问 Armorial 首页
+                {t("receipt.visitHome")}
                 <ExternalLink size={14} strokeWidth={2} aria-hidden />
               </a>
             ) : null}
@@ -262,7 +267,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
                     .finally(() => setVerifyPending(false));
                 }}
               >
-                {verifyPending ? "验证中…" : "重新验证首页"}
+                {verifyPending ? t("receipt.verifying") : t("receipt.reverifyHome")}
               </Button>
             ) : null}
           </div>
@@ -271,9 +276,9 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
 
       {/* 选中的版本与服务 */}
       <Panel className="px-5 py-5">
-        <h3 className="text-base font-bold text-ink">确切选中的版本</h3>
+        <h3 className="text-base font-bold text-ink">{t("receipt.versionsTitle")}</h3>
         {versions.length === 0 ? (
-          <p className="mt-3 text-sm text-ink-muted">回执没有记录版本。</p>
+          <p className="mt-3 text-sm text-ink-muted">{t("receipt.noVersions")}</p>
         ) : (
           <div className="mt-3 space-y-2">
             {versions.map(([project, version]) => (
@@ -289,7 +294,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
         )}
         {serviceIds.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-ink-faint">服务 ID：</span>
+            <span className="text-ink-faint">{t("receipt.serviceIds")}</span>
             {serviceIds.map((id) => (
               <Badge key={id} tone="neutral">
                 {id}
@@ -302,9 +307,9 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       {/* 数据校验与 SDK 构建修订 */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="px-5 py-5">
-          <h3 className="text-base font-bold text-ink">数据校验（{dataVerified.length}）</h3>
+          <h3 className="text-base font-bold text-ink">{t("receipt.dataVerifiedTitle", { n: dataVerified.length })}</h3>
           {dataVerified.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-muted">本次操作没有数据校验项。</p>
+            <p className="mt-3 text-sm text-ink-muted">{t("receipt.noDataVerified")}</p>
           ) : (
             <ul className="mt-3 space-y-1 text-sm text-ink-muted">
               {dataVerified.map((item, index) => (
@@ -317,9 +322,9 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
         </Panel>
 
         <Panel className="px-5 py-5">
-          <h3 className="text-base font-bold text-ink">SDK 构建修订（{sdkRevisions.length}）</h3>
+          <h3 className="text-base font-bold text-ink">{t("receipt.sdkRevisionsTitle", { n: sdkRevisions.length })}</h3>
           {sdkRevisions.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-muted">本次操作没有 SDK 构建修订。</p>
+            <p className="mt-3 text-sm text-ink-muted">{t("receipt.noSdkRevisions")}</p>
           ) : (
             <div className="mt-3 space-y-2">
               {sdkRevisions.map(([identity, revision]) => (
@@ -339,7 +344,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       {/* 降级项 */}
       {degraded.length > 0 ? (
         <Banner tone="warn">
-          <div className="font-semibold">降级项（{degraded.length}）</div>
+          <div className="font-semibold">{t("receipt.degradedTitle", { n: degraded.length })}</div>
           <ul className="mt-2 space-y-1">
             {degraded.map((item, index) => (
               <li key={`${item}-${index}`} className="break-words text-sm">
@@ -354,8 +359,7 @@ export function ReceiptView({ receipt, onVerification }: ReceiptViewProps) {
       <Inset className="px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-ink-muted">
-            次要入口：<span className="font-semibold text-ink">开荒后设置</span>
-            （该页面的设置项尚未设计；返回导航由向导接线）
+            {t("receipt.secondaryEntry")}
           </div>
         </div>
       </Inset>

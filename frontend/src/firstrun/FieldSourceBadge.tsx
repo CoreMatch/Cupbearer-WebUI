@@ -11,7 +11,9 @@
 // 本组件是纯展示：无副作用、不发请求、不读本地存储。
 
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, type BadgeTone } from "@ha/ui";
+import i18n from "../i18n";
 import type { FieldSource } from "../api";
 
 export type FieldSourceBadgeProps = {
@@ -32,17 +34,19 @@ const SOURCE_TONE: Record<FieldSource, BadgeTone> = {
   unresolved: "danger",
 };
 
-const SOURCE_LABEL: Record<FieldSource, string> = {
-  operator_edit: "操作员显式编辑",
-  manifest_override: "实例清单覆盖",
-  service_config: "服务配置读取",
-  declared_default: "声明默认值",
-  unresolved: "未解析",
+// 来源 → 文案 key（firstrun 命名空间内）。
+const SOURCE_LABEL_KEY: Record<FieldSource, string> = {
+  operator_edit: "fieldSource.operatorEdit",
+  manifest_override: "fieldSource.manifestOverride",
+  service_config: "fieldSource.serviceConfig",
+  declared_default: "fieldSource.declaredDefault",
+  unresolved: "fieldSource.unresolved",
 };
 
-/** 来源的中文名；遇到后端给出的未知取值时回落为"未知来源"。 */
+/** 来源的显示名；遇到后端给出的未知取值时回落为"未知来源"。 */
 export function fieldSourceLabel(source: FieldSource): string {
-  return SOURCE_LABEL[source] ?? "未知来源";
+  const key = SOURCE_LABEL_KEY[source];
+  return key ? i18n.t(`firstrun:${key}`) : i18n.t("firstrun:fieldSource.unknown");
 }
 
 /** 来源对应的徽标配色。 */
@@ -51,6 +55,7 @@ export function fieldSourceTone(source: FieldSource): BadgeTone {
 }
 
 export function FieldSourceBadge({ source, origin, className = "" }: FieldSourceBadgeProps) {
+  const { t } = useTranslation("firstrun");
   const originId = useId();
   const label = fieldSourceLabel(source);
 
@@ -66,7 +71,7 @@ export function FieldSourceBadge({ source, origin, className = "" }: FieldSource
       {origin ? (
         <span
           id={originId}
-          title={`来源位置：${origin}`}
+          title={t("fieldSource.originTitle", { origin })}
           className="max-w-[22rem] truncate font-mono text-xs text-ink-faint"
         >
           {origin}

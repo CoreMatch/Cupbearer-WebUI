@@ -5,6 +5,7 @@
 // 重取；运行时缺失时计划照常返回失败的前置条件，草稿保持不变。
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Panel } from "@ha/ui";
 import { api, type ContainerEnvironment, type ContainerPlan, type SettingsInput } from "../api";
 import { ContainerPlanView } from "./ContainerPlanView";
@@ -17,6 +18,7 @@ export type ContainerSetupFlowProps = {
 const DEFAULT_PROJECT = "armorial";
 
 export function ContainerSetupFlow({ settings }: ContainerSetupFlowProps) {
+  const { t } = useTranslation("firstrun");
   const [projectName, setProjectName] = useState(DEFAULT_PROJECT);
   const [env, setEnv] = useState<ContainerEnvironment | null>(null);
   const [plan, setPlan] = useState<ContainerPlan | null>(null);
@@ -68,7 +70,7 @@ export function ContainerSetupFlow({ settings }: ContainerSetupFlowProps) {
     <div className="space-y-4">
       <Panel className="px-5 py-3">
         <label className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-ink-muted">Compose 项目名</span>
+          <span className="text-ink-muted">{t("setupFlow.projectLabel")}</span>
           <input
             value={projectName}
             onChange={(event) => setProjectName(event.target.value)}
@@ -76,7 +78,7 @@ export function ContainerSetupFlow({ settings }: ContainerSetupFlowProps) {
             className="w-48 rounded border border-edge bg-base px-2 py-1 font-mono text-xs text-ink"
             placeholder={DEFAULT_PROJECT}
           />
-          <span className="text-xs text-ink-faint">仅小写字母、数字、下划线与连字符，开头须为字母或数字。</span>
+          <span className="text-xs text-ink-faint">{t("setupFlow.nameHint")}</span>
         </label>
       </Panel>
       <ContainerPlanView plan={plan} environment={env} busy={busy} error={error} onRecheck={() => void loadPlan()} />

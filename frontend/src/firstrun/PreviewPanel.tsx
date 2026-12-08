@@ -8,6 +8,7 @@
 // 本组件是纯展示：不发请求、不读本地存储、不触发任何副作用。
 
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Inset, Panel } from "@ha/ui";
 import { FieldSourceBadge } from "./FieldSourceBadge";
 import { ServiceSelectionList } from "./ServiceSelectionList";
@@ -22,6 +23,7 @@ export type PreviewPanelProps = {
 const SECRET_MASK = "••••••••";
 
 export function PreviewPanel({ plan }: PreviewPanelProps) {
+  const { t } = useTranslation("firstrun");
   const fields = plan.fields ?? [];
   const changes = plan.changes ?? [];
   const consumers = plan.consumers ?? [];
@@ -58,16 +60,15 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-muted">
-          预览修订号 <span className="font-mono text-ink">{plan.revision || "（未提供）"}</span>
-          ；源配置或输入变化后该修订号失效，应用前会重新校验。
+          {t("preview.revisionLine", { revision: plan.revision || t("shared.notProvided") })}
         </p>
       </div>
 
       {/* ① 逐字段生效值与来源 */}
       <Panel className="px-5 py-5">
-        <h3 className="text-base font-bold text-ink">① 生效值与来源</h3>
+        <h3 className="text-base font-bold text-ink">{t("preview.sectionFields")}</h3>
         {fields.length === 0 ? (
-          <p className="mt-3 text-sm text-ink-muted">没有字段级解析结果。</p>
+          <p className="mt-3 text-sm text-ink-muted">{t("preview.noFields")}</p>
         ) : (
           <div className="mt-3 space-y-2">
             {fields.map((field) => (
@@ -81,17 +82,17 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
                     <span className="break-all font-mono text-xs text-ink-faint">{field.path}</span>
                   </div>
                   <div className="mt-1 break-all font-mono text-sm text-ink">
-                    {field.secret ? SECRET_MASK : field.value || "（未设置）"}
+                    {field.secret ? SECRET_MASK : field.value || t("shared.notSet")}
                   </div>
                   {!field.secret && field.old_value !== undefined ? (
                     <div className="mt-1 break-all font-mono text-xs text-ink-faint">
-                      变更前：{field.old_value || "（空）"}
+                      {t("preview.beforeValue", { value: field.old_value || t("shared.emptyValue") })}
                     </div>
                   ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {field.secret ? <Badge tone="gold">密</Badge> : null}
-                  {field.secret && isRotating(field.path) ? <Badge tone="warn">轮换</Badge> : null}
+                  {field.secret ? <Badge tone="gold">{t("preview.secretBadge")}</Badge> : null}
+                  {field.secret && isRotating(field.path) ? <Badge tone="warn">{t("preview.rotationBadge")}</Badge> : null}
                   <FieldSourceBadge source={field.source} origin={field.origin} />
                 </div>
               </div>
@@ -102,10 +103,10 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
 
       {/* ② 将要写入的文件变更 */}
       <Panel className="px-5 py-5">
-        <h3 className="text-base font-bold text-ink">② 将要写入的文件变更</h3>
+        <h3 className="text-base font-bold text-ink">{t("preview.sectionChanges")}</h3>
         {changesByPath.length === 0 ? (
           <p className="mt-3 text-sm text-ink-muted">
-            没有文件变更：这是一次零变更计划，只会写入 Cupbearer 自己的清单，不动运行中的进程。
+            {t("preview.noChanges")}
           </p>
         ) : (
           <div className="mt-3 space-y-3">
@@ -118,22 +119,22 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
                       <span className="break-all font-mono text-ink-muted">{change.field}</span>
                       {change.secret ? (
                         <>
-                          <Badge tone="gold">{change.rotation ? "凭据轮换" : "凭据变更"}</Badge>
+                          <Badge tone="gold">{change.rotation ? t("preview.credRotation") : t("preview.credChange")}</Badge>
                           {change.affected_clients && change.affected_clients.length > 0 ? (
                             <span className="text-ink-muted">
-                              受影响身份：{change.affected_clients.join("、")}
+                              {t("preview.affectedIdentities", { list: change.affected_clients.join("、") })}
                             </span>
                           ) : (
-                            <span className="text-ink-faint">未列出受影响身份</span>
+                            <span className="text-ink-faint">{t("preview.noAffected")}</span>
                           )}
                         </>
                       ) : (
                         <>
                           <span className="break-all font-mono text-ink-faint line-through">
-                            {change.old_value ?? "（空）"}
+                            {change.old_value ?? t("shared.emptyValue")}
                           </span>
                           <span className="text-ink-faint">→</span>
-                          <span className="break-all font-mono text-ink">{change.new_value ?? "（空）"}</span>
+                          <span className="break-all font-mono text-ink">{change.new_value ?? t("shared.emptyValue")}</span>
                         </>
                       )}
                     </div>
@@ -147,12 +148,12 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
 
       {/* ③ 受影响消费方与需要 reload / 重启的组件 */}
       <Panel className="px-5 py-5">
-        <h3 className="text-base font-bold text-ink">③ 受影响消费方与重载</h3>
+        <h3 className="text-base font-bold text-ink">{t("preview.sectionConsumers")}</h3>
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           <div>
-            <div className="text-sm font-semibold uppercase tracking-wide text-ink-faint">受影响消费方</div>
+            <div className="text-sm font-semibold uppercase tracking-wide text-ink-faint">{t("preview.consumersLabel")}</div>
             {consumers.length === 0 ? (
-              <p className="mt-1 text-sm text-ink-muted">无。</p>
+              <p className="mt-1 text-sm text-ink-muted">{t("shared.noneShort")}</p>
             ) : (
               <ul className="mt-1 space-y-1">
                 {consumers.map((consumer) => (
@@ -165,10 +166,10 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
           </div>
           <div>
             <div className="text-sm font-semibold uppercase tracking-wide text-ink-faint">
-              需要 reload / 重启的组件
+              {t("preview.reloadsLabel")}
             </div>
             {reloads.length === 0 ? (
-              <p className="mt-1 text-sm text-ink-muted">无。</p>
+              <p className="mt-1 text-sm text-ink-muted">{t("shared.noneShort")}</p>
             ) : (
               <ul className="mt-1 space-y-1">
                 {reloads.map((reload) => (
@@ -186,8 +187,8 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
       {blockers.length > 0 ? (
         <div className="rounded-lg border border-danger/40 bg-danger/10 px-5 py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-base font-bold text-danger">④ 阻断项（{blockers.length}）</h3>
-            <Badge tone="danger">本次预览不可应用</Badge>
+            <h3 className="text-base font-bold text-danger">{t("preview.sectionBlockers", { n: blockers.length })}</h3>
+            <Badge tone="danger">{t("preview.notApplicable")}</Badge>
           </div>
           <ul className="mt-3 space-y-2">
             {blockers.map((blocker, index) => (
@@ -198,13 +199,13 @@ export function PreviewPanel({ plan }: PreviewPanelProps) {
           </ul>
         </div>
       ) : (
-        <Banner tone="ok">④ 阻断项：无阻断项，可以进入应用。</Banner>
+        <Banner tone="ok">{t("preview.blockersClear")}</Banner>
       )}
 
       {/* 附：本次生效的服务集合快照（计划里带 selections 时展示） */}
       {plan.selections && plan.selections.length > 0 ? (
         <section className="space-y-3">
-          <h3 className="text-base font-bold text-ink">本次生效的服务集合</h3>
+          <h3 className="text-base font-bold text-ink">{t("preview.selectionsTitle")}</h3>
           <ServiceSelectionList selections={plan.selections} />
         </section>
       ) : null}

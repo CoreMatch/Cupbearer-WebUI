@@ -14,6 +14,7 @@
 //     校验），上传的清单无法访问操作员电脑上的相邻文件。
 
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Banner,
@@ -41,34 +42,35 @@ export type ImportViewProps = {
 
 type SourceOption = {
   kind: ImportSourceKind;
-  name: string;
-  summary: string;
+  /** firstrun 命名空间内的名称 / 摘要文案 key。 */
+  nameKey: string;
+  summaryKey: string;
   transport: "server" | "upload";
 };
 
 const SOURCES: SourceOption[] = [
   {
     kind: "server_manifest_path",
-    name: "服务器端清单路径",
-    summary: "Cupbearer 宿主上的实例清单 / 单服务清单路径（必须在配置的导入根内）。",
+    nameKey: "importView.srcServerManifestName",
+    summaryKey: "importView.srcServerManifestDesc",
     transport: "server",
   },
   {
     kind: "uploaded_manifest",
-    name: "上传清单",
-    summary: "从本机上传一份清单文件到服务端私有暂存区再检视；上传的清单无法访问本机上相邻的文件。",
+    nameKey: "importView.srcUploadedManifestName",
+    summaryKey: "importView.srcUploadedManifestDesc",
     transport: "upload",
   },
   {
     kind: "server_archive_path",
-    name: "服务器端归档路径",
-    summary: "Cupbearer 宿主上的归档（ZIP / TAR）路径（必须在配置的导入根内）。",
+    nameKey: "importView.srcServerArchiveName",
+    summaryKey: "importView.srcServerArchiveDesc",
     transport: "server",
   },
   {
     kind: "uploaded_archive",
-    name: "上传归档",
-    summary: "从本机上传归档到服务端私有暂存区再检视：包内的清单、服务目录与备份按相对路径解析。",
+    nameKey: "importView.srcUploadedArchiveName",
+    summaryKey: "importView.srcUploadedArchiveDesc",
     transport: "upload",
   },
 ];
@@ -116,6 +118,7 @@ function persistFirstRunDraft(patch: Partial<FirstRunDraft>): void {
 }
 
 export default function ImportView({ onImported, onContinueToWizard }: ImportViewProps) {
+  const { t } = useTranslation("firstrun");
   const [kind, setKind] = useState<ImportSourceKind>("server_manifest_path");
   const [serverPath, setServerPath] = useState("");
   const [sourceRoot, setSourceRoot] = useState("");
@@ -151,7 +154,7 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
   async function inspectServerSource() {
     const path = serverPath.trim();
     if (!path) {
-      setError("请填写服务器端路径。");
+      setError(t("importView.needPath"));
       return;
     }
     setBusy(true);
@@ -172,7 +175,7 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
 
   async function uploadAndInspect() {
     if (!file) {
-      setError("请先选择一个文件。");
+      setError(t("importView.needFile"));
       return;
     }
     setBusy(true);
@@ -215,9 +218,9 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
     <div className="space-y-5">
       <section className="space-y-3">
         <div>
-          <h2 className="text-xl font-bold text-ink">开荒导入</h2>
+          <h2 className="text-xl font-bold text-ink">{t("importView.title")}</h2>
           <p className="mt-1 text-sm text-ink-muted">
-            四种显式来源（服务器端 / 上传 × 清单 / 归档）喂同一个检视器：内容相同就得到同一份清单。检视只是预览——不安装软件、不启动服务、不写数据库、不生成凭据。
+            {t("importView.intro")}
           </p>
         </div>
 
@@ -245,11 +248,11 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
                       selected ? "border-accent bg-accent" : "border-edge-strong"
                     }`}
                   />
-                  <span className="text-base font-bold text-ink">{option.name}</span>
-                  {selected ? <Badge tone="accent">已选择</Badge> : null}
-                  <Badge tone="neutral">{option.transport === "server" ? "服务器端" : "上传"}</Badge>
+                  <span className="text-base font-bold text-ink">{t(option.nameKey)}</span>
+                  {selected ? <Badge tone="accent">{t("importView.selectedBadge")}</Badge> : null}
+                  <Badge tone="neutral">{option.transport === "server" ? t("importView.serverTransport") : t("importView.uploadTransport")}</Badge>
                 </div>
-                <p className="mt-2 text-sm text-ink-muted">{option.summary}</p>
+                <p className="mt-2 text-sm text-ink-muted">{t(option.summaryKey)}</p>
               </Panel>
             );
           })}
@@ -258,7 +261,7 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
         <Panel className="px-5 py-5">
           {transport === "server" ? (
             <div className="space-y-4">
-              <Field label="服务器端路径（必须在配置的导入根内）">
+              <Field label={t("importView.serverPathLabel")}>
                 <Input
                   value={serverPath}
                   placeholder={kind === "server_manifest_path" ? "/srv/armorial/instance-manifest.yaml" : "/srv/armorial/armorial.zip"}
@@ -269,7 +272,7 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
                   }}
                 />
               </Field>
-              <Field label="导入根目录（服务器侧，可留空按路径推导）">
+              <Field label={t("importView.sourceRootLabel")}>
                 <Input
                   value={effectiveSourceRoot}
                   placeholder="/srv/armorial"
@@ -281,12 +284,12 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
                 />
               </Field>
               <Button variant="primary" disabled={busy} onClick={() => void inspectServerSource()}>
-                {busy ? "检视中…" : "检视"}
+                {busy ? t("importView.inspecting") : t("importView.inspect")}
               </Button>
             </div>
           ) : (
             <div className="space-y-4">
-              <Field label="选择文件（清单或归档）">
+              <Field label={t("importView.fileLabel")}>
                 <Input
                   type="file"
                   onChange={(event) => {
@@ -296,15 +299,15 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
                 />
               </Field>
               <p className="text-sm text-ink-faint">
-                上传只会把内容写进服务端的私有暂存区（预览期唯一的写盘位置）；检视随后在暂存区上进行，不会安装任何东西。
+                {t("importView.uploadNote")}
               </p>
               <Button variant="primary" disabled={busy} onClick={() => void uploadAndInspect()}>
-                {busy ? "上传并检视中…" : "上传并检视"}
+                {busy ? t("importView.uploadAndInspecting") : t("importView.uploadAndInspect")}
               </Button>
             </div>
           )}
 
-          {error ? <p className="mt-3 text-sm text-danger">检视失败：{error}</p> : null}
+          {error ? <p className="mt-3 text-sm text-danger">{t("importView.inspectFailed", { error })}</p> : null}
           {busy ? <Spinner size={20} /> : null}
         </Panel>
       </section>
@@ -315,9 +318,9 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
         <Inset className="px-5 py-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="accent">
-              {chosenMode === "adopt" ? "已选择：采纳既有安装" : "已选择：恢复既有部署"}
+              {chosenMode === "adopt" ? t("importView.chosenAdopt") : t("importView.chosenRestore")}
             </Badge>
-            <span className="text-sm text-ink-muted">分支已写进浏览器侧草稿，接下来在向导里继续。</span>
+            <span className="text-sm text-ink-muted">{t("importView.draftWritten")}</span>
           </div>
           <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
             <div>
@@ -337,24 +340,24 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
                         ? ` · ${draftWritten.import_source.upload_id}`
                         : ""
                     }`
-                  : "（无）"}
+                  : t("shared.noneValue")}
               </dd>
             </div>
             <div>
               <dt className="text-ink-faint">firstRun.source_root</dt>
-              <dd className="break-all font-mono text-ink">{draftWritten.source_root || "（空）"}</dd>
+              <dd className="break-all font-mono text-ink">{draftWritten.source_root || t("shared.emptyValue")}</dd>
             </div>
             <div>
               <dt className="text-ink-faint">firstRun.root_manifest_path</dt>
-              <dd className="break-all font-mono text-ink">{draftWritten.root_manifest_path || "（空）"}</dd>
+              <dd className="break-all font-mono text-ink">{draftWritten.root_manifest_path || t("shared.emptyValue")}</dd>
             </div>
           </dl>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={() => onContinueToWizard?.()}>
-              继续开荒向导
+              {t("importView.continueWizard")}
             </Button>
             <span className="text-sm text-ink-faint">
-              下一步在向导里完成：服务选择 → 网络与托管 → 审查并应用（应用才会真正写盘）。
+              {t("importView.nextSteps")}
             </span>
           </div>
         </Inset>
@@ -363,7 +366,7 @@ export default function ImportView({ onImported, onContinueToWizard }: ImportVie
       <section className="space-y-3">
         <Collapsible>
           <CollapsibleTrigger className="text-sm text-ink-faint hover:text-ink">
-            旧版目录发现（保留的旧入口：扫描已部署目录并登记清单）
+            {t("importView.legacyTrigger")}
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="mt-3">

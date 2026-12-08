@@ -11,6 +11,7 @@
 // 所有变更都通过 onEditChange / onResetField 抛给调用方。
 
 import { useId, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Input, Panel } from "@ha/ui";
 import { FieldSourceBadge } from "./FieldSourceBadge";
 import type { FieldSource, ResolvedField } from "../api";
@@ -74,6 +75,7 @@ export function SharedSettingsForm({
   disabled = false,
   project: projectProp,
 }: SharedSettingsFormProps) {
+  const { t } = useTranslation("firstrun");
   const baseId = useId();
 
   const rows = useMemo<FormRow[]>(
@@ -121,18 +123,20 @@ export function SharedSettingsForm({
     <div className="space-y-4">
       {rows.length === 0 ? (
         <Panel className="px-5 py-6 text-sm text-ink-muted">
-          没有需要配置的字段：来源配置已完整解析，可直接进入审查。
+          {t("settings.empty")}
         </Panel>
       ) : (
         <>
           {pendingCount > 0 ? (
             <Banner tone="warn">
-              还有 {pendingCount} 个必填字段没有解析出可用值，填好之后再继续；其余字段不受影响。
+              {t("settings.pendingBanner", { n: pendingCount })}
             </Banner>
           ) : (
             <Banner tone="ok">
-              全部 {rows.length} 个字段均已解析，可在零必填输入的情况下继续
-              {editedCount > 0 ? `；当前有 ${editedCount} 处操作员显式编辑` : ""}。
+              {t("settings.allResolvedBanner", {
+                n: rows.length,
+                edited: editedCount > 0 ? t("settings.editedPart", { n: editedCount }) : "",
+              })}
             </Banner>
           )}
 
@@ -140,7 +144,7 @@ export function SharedSettingsForm({
             <section key={project || "ungrouped"} className="space-y-3">
               {groups.length > 1 ? (
                 <h3 className="text-base font-bold text-ink">
-                  {project ? `服务 ${project}` : "未归属服务的字段"}
+                  {project ? t("settings.serviceGroup", { project }) : t("settings.ungrouped")}
                 </h3>
               ) : null}
 
@@ -158,9 +162,9 @@ export function SharedSettingsForm({
 
                     {row.field.secret ? (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <Badge tone="gold">使用既有</Badge>
+                        <Badge tone="gold">{t("settings.useExisting")}</Badge>
                         <span className="text-sm text-ink-muted">
-                          凭据字段永不回显明文；保持不动即保留既有密钥。凭据轮换走独立的轮换流程。
+                          {t("settings.secretHint")}
                         </span>
                       </div>
                     ) : row.editable ? (
@@ -169,21 +173,19 @@ export function SharedSettingsForm({
                           htmlFor={inputId}
                           className="mb-2 block text-sm font-semibold uppercase tracking-wide text-ink-faint"
                         >
-                          生效值
+                          {t("settings.effectiveLabel")}
                         </label>
                         <Input
                           id={inputId}
                           value={row.effective}
                           disabled={disabled}
-                          placeholder="留空表示不设置该值"
+                          placeholder={t("settings.effectivePlaceholder")}
                           onChange={(event) => onEditChange(row.project, row.field.path, event.target.value)}
                         />
                       </div>
                     ) : (
                       <div className="mt-3 text-sm">
-                        <span className="text-ink-faint">生效值：</span>
-                        <span className="font-mono text-ink">{row.effective || "（未设置）"}</span>
-                        <span className="ml-2 text-ink-faint">（不可编辑）</span>
+                        {t("settings.effectiveLine", { value: row.effective || t("shared.notSet") })}
                       </div>
                     )}
 
@@ -191,7 +193,7 @@ export function SharedSettingsForm({
                       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
                         {row.field.secret ? null : (
                           <span className="text-ink-muted">
-                            继承值：<span className="font-mono text-ink-faint">{row.inherited || "（空）"}</span>
+                            {t("settings.inheritedLine", { value: row.inherited || t("shared.emptyValue") })}
                           </span>
                         )}
                         <Button
@@ -200,20 +202,20 @@ export function SharedSettingsForm({
                           disabled={disabled}
                           onClick={() => onResetField(row.project, row.field.path)}
                         >
-                          恢复继承值
+                          {t("settings.resetButton")}
                         </Button>
                       </div>
                     ) : null}
 
                     {row.needsAttention ? (
                       <div className="mt-2 text-sm text-danger">
-                        需处理：该项尚未解析出可用值，请填写后再继续。
+                        {t("settings.needsAttention")}
                       </div>
                     ) : null}
 
                     {!row.needsAttention && row.field.source === "unresolved" ? (
                       <div className="mt-2 text-sm text-ink-faint">
-                        该项未解析且不可编辑，请检查开发者清单与根实例清单。
+                        {t("settings.unresolvedReadonly")}
                       </div>
                     ) : null}
                   </Inset>
