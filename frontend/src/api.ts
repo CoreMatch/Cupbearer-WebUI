@@ -50,6 +50,9 @@ export type DeployManifests = {
   count: number;
   projects: DeployManifestEntry[];
   errors: string[];
+  // i18n 伴生：与 errors 同序的结构化文案（validate_ 前缀），装载失败
+  // 分项在 /deploy/manifests 上同样成对下发。
+  error_messages?: BackendMessage[];
 };
 
 export type DiscoveryCandidate = {
@@ -267,12 +270,21 @@ export type UpstreamErrorData = {
   message?: BackendMessage;
   // 设置域 409（settings_blocked）：未解决的阻断项（结构化文案）。
   blockers?: BackendMessage[];
+  // discovery 校验拒绝（discovery_validate_ 前缀）：结构化码与参数随
+  // field 一起放进 data（顶层 code 缺省时 failureFromEnvelope 消费这里）。
+  field?: string;
+  code?: string;
+  params?: Record<string, unknown>;
 };
 
 export type ApiFailure = {
   status: number;
   message: string;
   code?: string;
+  // 上游 i18n 伴生（distribution / webui status / orchestration 拒绝等）：
+  // 顶层 message_code/message_params，failureFromEnvelope 优先按它本地化。
+  message_code?: string;
+  message_params?: Record<string, unknown>;
   upstream_status?: number;
   data?: UpstreamErrorData;
 };
@@ -286,13 +298,19 @@ export class ApiError extends Error {
   }
 }
 
-// 界面展示 ApiError 的统一入口：有已登记 code 时用当前语言的错误文案；
-// code 缺失或未登记时回落后端原文（分项细节不能丢）。
+// 界面展示 ApiError 的统一入口：有已登记 code 时用当前语言的错误文案
+//（并带上结构化参数插值）；code 缺失或未登记时回落后端原文（分项细节
+// 不能丢）。failure.message 已在信封解析时本地化，这里只做再取词以支持
+// 语言切换后的重新渲染。
 export function describeApiError(err: unknown): string {
   if (err instanceof ApiError) {
-    const { code, message } = err.failure;
+    const { code, message, message_params } = err.failure;
     if (code) {
-      return i18n.t(`errors:${code}`, { defaultValue: message, ns: "errors" });
+      return i18n.t(`errors:${code}`, {
+        defaultValue: message,
+        ns: "errors",
+        ...(message_params ?? err.failure.data?.params ?? {}),
+      });
     }
     return message;
   }
@@ -346,22 +364,48 @@ export function detailText(
   return detail ?? "";
 }
 
-// 失败信封 → ApiError：message 在进入界面文案链路前就按 code 本地化
-//（catch 处直接读 err.message 的既有写法因此自动获得翻译）。
+// 失败信封 → ApiError：message 在进入界面文案链路前就按结构化码本地化
+//（catch 处直接读 err.message 的既有写法因此自动获得翻译）。本地化优先级：
+// 顶层 message_code/message_params（dist_/panel_ 伴生，可带参数插值）
+// > 注册表 code（errors:<code>）> data.code/params（discovery 校验拒绝把
+// 结构化码放进 data 段）> 回退后端原文。
 function failureFromEnvelope(
-  body: { message?: string; code?: string; upstream_status?: number; data?: unknown },
+  body: {
+    message?: string;
+    code?: string;
+    message_code?: string;
+    message_params?: Record<string, unknown>;
+    upstream_status?: number;
+    data?: unknown;
+  },
   status: number,
 ): ApiFailure {
+  const data = (body.data ?? undefined) as UpstreamErrorData | undefined;
   const raw = body.message || i18n.t("api:requestFailed", { status });
-  const message = body.code
-    ? i18n.t(`errors:${body.code}`, { defaultValue: raw, ns: "errors" })
-    : raw;
+  let message = raw;
+  if (body.message_code) {
+    message = i18n.t(`errors:${body.message_code}`, {
+      defaultValue: raw,
+      ns: "errors",
+      ...(body.message_params ?? {}),
+    });
+  } else if (body.code) {
+    message = i18n.t(`errors:${body.code}`, { defaultValue: raw, ns: "errors" });
+  } else if (data?.code) {
+    message = i18n.t(`errors:${data.code}`, {
+      defaultValue: raw,
+      ns: "errors",
+      ...(data.params ?? {}),
+    });
+  }
   return {
     status,
     message,
-    code: body.code,
+    code: body.code || data?.code,
+    message_code: body.message_code,
+    message_params: body.message_params,
     upstream_status: body.upstream_status,
-    data: body.data as UpstreamErrorData | undefined,
+    data,
   };
 }
 
@@ -377,6 +421,8 @@ export async function requestEnvelope<T>(path: string, init?: RequestInit): Prom
     success?: boolean;
     message?: string;
     code?: string;
+    message_code?: string;
+    message_params?: Record<string, unknown>;
     upstream_status?: number;
     data?: unknown;
   };
@@ -1051,6 +1097,8 @@ async function requestFormEnvelope<T>(path: string, form: FormData): Promise<T> 
     success?: boolean;
     message?: string;
     code?: string;
+    message_code?: string;
+    message_params?: Record<string, unknown>;
     upstream_status?: number;
     data?: unknown;
   };

@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Field, Inset, Input, Panel, Spinner, type BadgeTone } from "@ha/ui";
 import {
   api,
+  detailText,
+  messageText,
+  pairedMessages,
   type DiscoveryCandidate,
   type DiscoveryImportItem,
   type DiscoveryPreview,
@@ -178,7 +181,11 @@ export default function DiscoverySection({ onImported }: { onImported: (count: n
       setNotice({
         key: "discovery.manifestImportedNotice",
         n: result.imported.length,
-        skipped: result.skipped.map((item) => ({ name: item.project || item.directory, reason: item.reason })),
+        skipped: result.skipped.map((item) => ({
+          name: item.project || item.directory,
+          // 伴生 reason_code/reason_params 命中字典则本地化，否则回退 reason 原文。
+          reason: messageText({ code: item.reason_code, params: item.reason_params, text: item.reason }),
+        })),
       });
       await Promise.all([load(), onImported(result.imported.length)]);
     } catch (err) {
@@ -197,15 +204,17 @@ export default function DiscoverySection({ onImported }: { onImported: (count: n
         </div>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => void load()}>{t("discovery.rescan")}</Button>
       </div>
-      {preview?.warnings.length ? <Banner tone="warn">{preview.warnings.join("；")}</Banner> : null}
+      {preview?.warnings.length ? <Banner tone="warn">{pairedMessages(preview.warnings, preview.report?.warning_messages).join("；")}</Banner> : null}
       {error ? <Banner tone="danger">{say(error)}</Banner> : null}
       {notice ? <Banner tone="ok">{noticeText(notice)}</Banner> : null}
       {busy && !preview ? <Spinner size={20} /> : null}
       {preview && candidates.length === 0 ? (
         <Banner tone="warn">{t("discovery.noCandidates")}</Banner>
       ) : null}
-      {preview?.report.roots.flatMap((root) => root.errors.map((message) => ({ root: root.root, message }))).map((entry) => (
-        <Banner tone="danger" key={`${entry.root}:${entry.message}`}>{entry.root}: {entry.message}</Banner>
+      {preview?.report.roots.flatMap((root) =>
+        pairedMessages(root.errors, root.error_messages).map((message, index) => ({ root: root.root, key: `${root.root}:${index}`, message }))
+      ).map((entry) => (
+        <Banner tone="danger" key={entry.key}>{entry.root}: {entry.message}</Banner>
       ))}
       {preview?.report.roots.filter((root) => root.truncated).map((root) => (
         <Banner tone="warn" key={root.root}>{t("discovery.truncated", { root: root.root })}</Banner>
@@ -272,8 +281,10 @@ export default function DiscoverySection({ onImported }: { onImported: (count: n
                 </Button>
               </Inset>
             ) : null}
-            {manifestCandidate && candidate.settings_error && <p className="text-sm text-warn">{candidate.settings_error}</p>}
-            {blocked ? <div className="text-sm text-warn">{candidate.blockers.join("；")}</div> : null}
+            {manifestCandidate && candidate.settings_error && (
+              <p className="text-sm text-warn">{detailText(candidate.settings_error, candidate.settings_code, candidate.settings_params)}</p>
+            )}
+            {blocked ? <div className="text-sm text-warn">{pairedMessages(candidate.blockers, candidate.blocker_messages).join("；")}</div> : null}
             {!candidate.port ? <div className="text-sm text-warn">{t("discovery.noHealth")}</div> : null}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Field label={t("discovery.projectLabel")}><Input value={draft?.project ?? ""} disabled={busy || blocked || manifestCandidate} onChange={(event) => update(candidate.directory, { project: event.target.value })} /></Field>

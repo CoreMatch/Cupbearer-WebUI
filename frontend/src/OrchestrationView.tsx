@@ -720,7 +720,7 @@ export default function OrchestrationView({ canOperate, headerActions }: {
                 <div>
                   <div className="font-semibold">{t("diagnostics.manifestLoadErrors", { n: manifests.errors.length })}</div>
                   <ul className="mt-1 list-disc space-y-1 pl-5 font-mono text-sm">
-                    {manifests.errors.map((line, index) => (
+                    {pairedMessages(manifests.errors, manifests.error_messages).map((line, index) => (
                       <li key={index}>{line}</li>
                     ))}
                   </ul>
