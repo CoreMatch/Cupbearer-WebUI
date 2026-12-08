@@ -7,6 +7,10 @@ export type SessionStatus = {
   authenticated: boolean;
 };
 
+export type DistributionStatus =
+  | { enabled: false }
+  | { enabled: true; role: "root" | "mirror"; listen: string; upstream_host?: string };
+
 export type DeployManifestEntry = {
   project: string;
   kind: string; // service | external | plugin
@@ -390,7 +394,8 @@ export const api = {
     }),
   logout: () => requestEnvelope<never>("/api/session/logout", { method: "POST" }),
 
-  cupbearerHealthz: () => requestEnvelope<Record<string, unknown>>("/api/cupbearer/healthz"),
+  cupbearerHealthz: (signal?: AbortSignal) =>
+    requestEnvelope<{ data?: { distribution?: DistributionStatus } }>("/api/cupbearer/healthz", { signal }),
   orchestrationManifests: async () => normalizeManifests(await requestEnvelope<DeployManifests>("/api/orchestration/manifest")),
   orchestrationValidation: async () => normalizeValidation(await requestEnvelope<DeployValidation>("/api/orchestration/validation")),
   orchestrationDiscovery: async () => {

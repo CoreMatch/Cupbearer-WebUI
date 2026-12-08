@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
-import { api, ApiError, type SessionStatus } from "./api";
+import { api, ApiError, type DistributionStatus, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
 import WizardView from "./WizardView";
 import ImportView from "./ImportView";
@@ -11,6 +11,51 @@ import { clearWizardState, loadWizardState } from "./wizard/state";
 // 醒目提示，变更端点由后端 fail-closed。
 
 type SetupView = "choose" | "deploy" | "import" | "services";
+
+function DistributionSummary() {
+  const [status, setStatus] = useState<DistributionStatus>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.cupbearerHealthz(controller.signal)
+      .then((health) => {
+        if (!controller.signal.aborted) setStatus(health.data?.distribution);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus(undefined);
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (!status?.enabled) return null;
+
+  return (
+    <section className="space-y-3 rounded-lg border border-edge bg-panel p-6">
+      <h2 className="text-xl font-bold text-ink">分发节点</h2>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3">
+        <div>
+          <dt className="text-sm text-ink-muted">节点角色</dt>
+          <dd>{status.role === "root" ? "顶级原站" : "下级镜像"}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-ink-muted">监听地址</dt>
+          <dd>{status.listen}</dd>
+        </div>
+        {status.role === "mirror" ? (
+          <div>
+            <dt className="text-sm text-ink-muted">直接上游</dt>
+            <dd>{status.upstream_host}</dd>
+          </div>
+        ) : (
+          <div>
+            <dt className="text-sm text-ink-muted">发布入口</dt>
+            <dd>Grail CLI</dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+}
 
 function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [token, setToken] = useState("");
@@ -234,6 +279,8 @@ export default function App() {
             )}
           </div>
         </header>
+
+        <DistributionSummary />
 
         {!session.authenticated ? (
           <Banner tone="warn">
