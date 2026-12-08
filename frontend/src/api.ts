@@ -2,6 +2,8 @@
 // 上游形状以 HA-Cupbearer 编排端点实际实现为准；本文件只做镜像，
 // 不臆测字段。
 
+import i18n from "./i18n";
+
 export type SessionStatus = {
   auth_required: boolean;
   authenticated: boolean;
@@ -235,6 +237,19 @@ export class ApiError extends Error {
   }
 }
 
+// 界面展示 ApiError 的统一入口：有已登记 code 时用当前语言的错误文案；
+// code 缺失或未登记时回落后端原文（分项细节不能丢）。
+export function describeApiError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const { code, message } = err.failure;
+    if (code) {
+      return i18n.t(`errors:${code}`, { defaultValue: message, ns: "errors" });
+    }
+    return message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 // requestEnvelope 调用本进程 /api/*：成功返回 data 段；失败抛出 ApiError，
 // 保留后端翻译后的 message 与上游 data 段（分项错误必须读得到）。
 export async function requestEnvelope<T>(path: string, init?: RequestInit): Promise<T> {
@@ -253,13 +268,13 @@ export async function requestEnvelope<T>(path: string, init?: RequestInit): Prom
   try {
     body = await response.json();
   } catch {
-    throw new ApiError({ status: response.status, message: `响应不是合法 JSON (HTTP ${response.status})` });
+    throw new ApiError({ status: response.status, message: i18n.t("api:invalidJson", { status: response.status }) });
   }
 
   if (!response.ok || body.success === false) {
     throw new ApiError({
       status: response.status,
-      message: body.message || `请求失败 (HTTP ${response.status})`,
+      message: body.message || i18n.t("api:requestFailed", { status: response.status }),
       code: body.code,
       upstream_status: body.upstream_status,
       data: body.data as UpstreamErrorData | undefined,
@@ -565,16 +580,16 @@ export function processManagers(status: DeployStatusReport): ProcessManagerStatu
 }
 
 export function processManagerLabel(manager: ProcessManagerStatus["manager"]): string {
-  return manager === "aapanel" ? "宝塔 / aaPanel" : "Tinyvisor";
+  return manager === "aapanel" ? i18n.t("api:aapanelName") : "Tinyvisor";
 }
 
 export function managerLabel(manager: string, kind?: string): string {
-  if (kind === "external" || manager === "") return "外部依赖";
-  if (kind === "plugin" || manager === "plugin") return "插件产物(只登记)";
-  if (manager === "tinyvisor") return "Tinyvisor 管理";
-  if (manager === "aapanel") return "宝塔面板管理";
-  if (manager === "manual") return "人工管理";
-  return `${manager} 管理`;
+  if (kind === "external" || manager === "") return i18n.t("api:managerExternal");
+  if (kind === "plugin" || manager === "plugin") return i18n.t("api:managerPlugin");
+  if (manager === "tinyvisor") return i18n.t("api:managerTinyvisor");
+  if (manager === "aapanel") return i18n.t("api:managerAapanel");
+  if (manager === "manual") return i18n.t("api:managerManual");
+  return i18n.t("api:managerOther", { manager });
 }
 
 // ---------------------------------------------------------------------------
@@ -928,13 +943,13 @@ async function requestFormEnvelope<T>(path: string, form: FormData): Promise<T> 
   try {
     body = await response.json();
   } catch {
-    throw new ApiError({ status: response.status, message: `响应不是合法 JSON (HTTP ${response.status})` });
+    throw new ApiError({ status: response.status, message: i18n.t("api:invalidJson", { status: response.status }) });
   }
 
   if (!response.ok || body.success === false) {
     throw new ApiError({
       status: response.status,
-      message: body.message || `请求失败 (HTTP ${response.status})`,
+      message: body.message || i18n.t("api:requestFailed", { status: response.status }),
       code: body.code,
       upstream_status: body.upstream_status,
       data: body.data as UpstreamErrorData | undefined,

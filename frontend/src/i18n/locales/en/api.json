@@ -1,1 +1,11 @@
-{}
+{
+  "aapanelName": "aaPanel",
+  "managerExternal": "External dependency",
+  "managerPlugin": "Plugin artifact (registry only)",
+  "managerTinyvisor": "Managed by Tinyvisor",
+  "managerAapanel": "Managed by aaPanel",
+  "managerManual": "Manually managed",
+  "managerOther": "Managed by {{manager}}",
+  "invalidJson": "Response is not valid JSON (HTTP {{status}})",
+  "requestFailed": "Request failed (HTTP {{status}})"
+}

@@ -1,1 +1,11 @@
-{}
+{
+  "aapanelName": "宝塔 / aaPanel",
+  "managerExternal": "外部依赖",
+  "managerPlugin": "插件产物(只登记)",
+  "managerTinyvisor": "Tinyvisor 管理",
+  "managerAapanel": "宝塔面板管理",
+  "managerManual": "人工管理",
+  "managerOther": "{{manager}} 管理",
+  "invalidJson": "响应不是合法 JSON (HTTP {{status}})",
+  "requestFailed": "请求失败 (HTTP {{status}})"
+}

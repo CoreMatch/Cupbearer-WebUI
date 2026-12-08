@@ -17,19 +17,21 @@ import (
 
 var bootstrapRunIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+const codeInvalidBootstrapRequest = "invalid_bootstrap_request"
+
 // readBootstrapInputs 原样读取向导提交的统一输入 JSON（不在本层解析字段：
 // 字段校验是 Cupbearer 的职责，分项人话错误经 400 的 data 段透传回界面）。
 func readBootstrapInputs(c *gin.Context) (json.RawMessage, bool) {
 	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "读取输入失败：" + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": codeInvalidBootstrapRequest, "message": "读取输入失败：" + err.Error()})
 		return nil, false
 	}
 	if len(raw) == 0 {
 		raw = []byte("{}")
 	}
 	if !json.Valid(raw) {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "输入不是合法 JSON"})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": codeInvalidBootstrapRequest, "message": "输入不是合法 JSON"})
 		return nil, false
 	}
 	return raw, true

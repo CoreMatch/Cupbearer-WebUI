@@ -26,6 +26,14 @@ import (
 
 var runIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+// 本层自有错误码（MC-Contract docs/api/error-codes.md 已登记）；
+// 上游透传的码保持原码不变。
+const (
+	codeCupbearerUnreachable    = "cupbearer_unreachable"
+	codeDeployTokenMissing      = "deploy_token_missing"
+	codeUnsupportedDeployTarget = "unsupported_deploy_target"
+)
+
 // writeRawPassthrough 把上游 data 段放进本服务信封透传。
 //
 // 上游 data 段在发往浏览器前按规格脱敏（knowledge/0009 §Credentials and
@@ -79,6 +87,7 @@ func writeUpstreamError(c *gin.Context, uerr *cupbearer.UpstreamError) {
 	if uerr.Transport {
 		c.JSON(http.StatusBadGateway, gin.H{
 			"success": false,
+			"code":    codeCupbearerUnreachable,
 			"message": "无法连接 Cupbearer：" + uerr.Message,
 		})
 		return
@@ -187,6 +196,7 @@ func (h *Handler) TriggerDiscoveryImport(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "本实例未配置部署凭据（cupbearer.token），无法导入发现项目",
+			"code":    codeDeployTokenMissing,
 		})
 		return
 	}
@@ -222,6 +232,7 @@ func (h *Handler) TriggerDeploy(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "本实例未配置部署凭据（cupbearer.token），无法触发部署",
+			"code":    codeDeployTokenMissing,
 		})
 		return
 	}
@@ -261,6 +272,7 @@ func (h *Handler) TriggerRollback(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "本实例未配置部署凭据（cupbearer.token），无法触发回滚",
+			"code":    codeDeployTokenMissing,
 		})
 		return
 	}
@@ -287,6 +299,7 @@ func (h *Handler) SetOrchestrationReleaseChannel(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "本实例未配置部署凭据（cupbearer.token），无法修改发布通道",
+			"code":    codeDeployTokenMissing,
 		})
 		return
 	}
@@ -311,6 +324,7 @@ func (h *Handler) TriggerContainerDeploy(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
 			"message": "本实例未配置部署凭据（cupbearer.token），无法触发容器部署",
+			"code":    codeDeployTokenMissing,
 		})
 		return
 	}
@@ -371,6 +385,7 @@ func (h *Handler) gateProjectActions(c *gin.Context, projects []string, targets 
 	c.JSON(http.StatusConflict, gin.H{
 		"success": false,
 		"message": "Cupbearer 当前不支持所选操作或目标版本",
+		"code":    codeUnsupportedDeployTarget,
 		"data":    gin.H{"rejections": rejections},
 	})
 	return true

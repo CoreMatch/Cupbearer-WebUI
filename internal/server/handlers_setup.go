@@ -16,6 +16,8 @@ func (h *Handler) setupMarkerPath() string {
 	return h.cfg.State.ProjectsPath + ".setup-complete"
 }
 
+const codeSetupStateFailed = "setup_state_failed"
+
 func (h *Handler) markSetupComplete() error {
 	path := h.setupMarkerPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -64,7 +66,7 @@ func (h *Handler) GetSetupStatus(c *gin.Context) {
 	}
 	fail := func(err error) {
 		log.Printf("read setup status: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取或保存开荒状态"})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": codeSetupStateFailed, "message": "无法读取或保存开荒状态"})
 	}
 	finish := func() {
 		if err := h.markSetupComplete(); err != nil {
