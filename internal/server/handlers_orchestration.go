@@ -99,6 +99,12 @@ func writeUpstreamError(c *gin.Context, uerr *cupbearer.UpstreamError) {
 		"code":            uerr.Code,
 		"upstream_status": uerr.Status,
 	}
+	if uerr.MessageCode != "" {
+		payload["message_code"] = uerr.MessageCode
+		if uerr.MessageParams != nil {
+			payload["message_params"] = uerr.MessageParams
+		}
+	}
 	if len(uerr.Data) > 0 {
 		payload["data"] = json.RawMessage(uerr.Data)
 	}

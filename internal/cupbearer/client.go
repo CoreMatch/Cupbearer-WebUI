@@ -30,7 +30,11 @@ type UpstreamError struct {
 	Status    int
 	Code      string
 	Message   string
-	Data      json.RawMessage
+	// MessageCode/MessageParams 是上游 i18n 伴生字段（顶层 message_code/
+	// message_params，如 distribution 信封），代理层原样透传。
+	MessageCode   string
+	MessageParams map[string]any
+	Data          json.RawMessage
 }
 
 func (e *UpstreamError) Error() string {
@@ -284,10 +288,14 @@ func (c *Client) doRawWithAuthorization(ctx context.Context, method, path string
 		}
 		uerr := &UpstreamError{Status: resp.StatusCode, Code: code, Message: message}
 		var envelope struct {
-			Data json.RawMessage `json:"data"`
+			Data          json.RawMessage `json:"data"`
+			MessageCode   string          `json:"message_code"`
+			MessageParams map[string]any  `json:"message_params"`
 		}
-		if err := json.Unmarshal(raw, &envelope); err == nil && len(envelope.Data) > 0 {
+		if err := json.Unmarshal(raw, &envelope); err == nil {
 			uerr.Data = envelope.Data
+			uerr.MessageCode = envelope.MessageCode
+			uerr.MessageParams = envelope.MessageParams
 		}
 		return nil, uerr
 	}

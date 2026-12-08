@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"Cupbearer-WebUI/internal/cupbearer"
 	"github.com/gin-gonic/gin"
 )
 
@@ -32,12 +33,27 @@ func (h *Handler) ChangeDistributionArtifact(c *gin.Context) {
 	}
 	raw, upErr := h.client.ChangeDistributionArtifact(c.Request.Context(), strings.Join(parts, "/"), c.GetHeader("Authorization"))
 	if upErr != nil && upErr.Code == "invalid_credentials" {
-		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": upErr.Code, "message": "分发管理令牌无效"})
+		body := gin.H{"success": false, "code": upErr.Code, "message": "分发管理令牌无效"}
+		addMessageCompanion(body, upErr)
+		c.JSON(http.StatusUnauthorized, body)
 		return
 	}
 	if upErr != nil && upErr.Code == "distribution_origin_required" {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": upErr.Code, "message": "请在顶级原站维护版本状态"})
+		body := gin.H{"success": false, "code": upErr.Code, "message": "请在顶级原站维护版本状态"}
+		addMessageCompanion(body, upErr)
+		c.JSON(http.StatusForbidden, body)
 		return
 	}
 	writeRawPassthrough(c, "artifact state updated", raw, upErr)
+}
+
+// addMessageCompanion 透传上游 i18n 伴生字段（顶层 message_code/message_params）。
+func addMessageCompanion(body gin.H, upErr *cupbearer.UpstreamError) {
+	if upErr == nil || upErr.MessageCode == "" {
+		return
+	}
+	body["message_code"] = upErr.MessageCode
+	if upErr.MessageParams != nil {
+		body["message_params"] = upErr.MessageParams
+	}
 }
