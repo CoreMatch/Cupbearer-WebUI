@@ -1,1 +1,191 @@
-{}
+{
+  "header": {
+    "updateCupbearer": "更新 Cupbearer"
+  },
+  "tabs": {
+    "services": "服务",
+    "runs": "运行记录",
+    "diagnostics": "诊断",
+    "settings": "设置",
+    "ariaLabel": "工作台"
+  },
+  "badges": {
+    "running": "运行中",
+    "done": "完成",
+    "failed": "失败",
+    "foreignManager": "非本系统管辖 · {{label}}",
+    "externalDep": "外部依赖"
+  },
+  "outcomes": {
+    "pending": "等待中",
+    "up-to-date": "已是最新",
+    "deployed": "已部署",
+    "triggered": "容器栈已启动",
+    "rolled-back": "已回滚",
+    "reachable": "依赖可达",
+    "failed": "失败",
+    "skipped": "跳过",
+    "foreign": "非管辖(只读)",
+    "plugin": "插件(只登记)",
+    "dry-run": "演练"
+  },
+  "runTypes": {
+    "deploy": "部署",
+    "rollback": "回滚",
+    "containerTrigger": "容器栈部署"
+  },
+  "channel": {
+    "title": "全局发布通道（Grail）",
+    "currentValue": "当前常驻值：",
+    "hint": "一次修改即对全部 Grail 取件项目同时生效；Docker/容器路径不走 Grail 渠道，通道仅限 Release。",
+    "save": "保存通道（全部项目）",
+    "saving": "保存中…",
+    "saved": "已保存为全局通道「{{label}}」：将在下次部署生效（不触发自动重部，不回写项目清单）。",
+    "saveFailed": "保存失败：{{message}}",
+    "default": "默认（各项目清单声明）",
+    "release": "Release",
+    "candidate": "Candidate",
+    "ci": "CI"
+  },
+  "errorPayload": {
+    "validationErrors": "校验分项错误",
+    "rejectedProjects": "被拒绝的项目"
+  },
+  "preflight": {
+    "title": "前置检查报告（{{mode}} · {{time}} · {{scope}}）",
+    "blockers": "阻断项（{{n}}）",
+    "warnings": "警告项（{{n}}）",
+    "allPassed": "所有检查项均通过。",
+    "scope": "范围: {{list}}",
+    "scopeAll": "全量"
+  },
+  "trigger": {
+    "rejected": "操作被拒绝",
+    "rejectedStatus": "（Cupbearer HTTP {{status}}）"
+  },
+  "actions": {
+    "close": "关闭",
+    "confirm": "确认"
+  },
+  "diagnostics": {
+    "title": "编排诊断",
+    "refresh": "刷新",
+    "reachable": "可达",
+    "unreachable": "不可达",
+    "validationTitle": "清单校验",
+    "validationOk": "聚合校验通过，全部清单可被编排器接受。",
+    "validationFailed": "聚合校验存在 {{n}} 项错误，Cupbearer 会拒绝启动任何部署/回滚运行。",
+    "errorList": "分项错误（{{n}}）",
+    "warningList": "警告（{{n}}）",
+    "manifestLoadErrors": "清单装载错误（{{n}}）"
+  },
+  "services": {
+    "title": "服务状态",
+    "refresh": "刷新",
+    "importServices": "导入服务",
+    "importDialog": "导入已有服务",
+    "startDeploy": "发起部署",
+    "bannerValidationErrors": "清单校验有 {{n}} 项错误",
+    "bannerDaemonUnreachable": "守护进程不可达（{{list}}）",
+    "bannerUnreadable": "无法读取清单或校验结果",
+    "listSeparator": "、",
+    "viewDiagnostics": "查看诊断",
+    "empty": "暂无服务。",
+    "colService": "服务",
+    "colHealth": "健康",
+    "colCurrentVersion": "当前版本",
+    "colActions": "操作",
+    "healthUnknown": "未报告",
+    "healthOk": "健康",
+    "healthBad": "异常",
+    "declaredManager": "清单声明 {{label}}",
+    "declaredVersion": "声明 {{version}}",
+    "upgrade": "版本与升级",
+    "rollback": "回滚",
+    "readOnly": "只读",
+    "updatedAt": "更新于 {{time}}"
+  },
+  "runs": {
+    "title": "运行记录",
+    "refresh": "刷新列表",
+    "empty": "尚无运行记录。",
+    "outcomeCount": "{{label}}×{{count}}",
+    "detailTitle": "运行详情",
+    "notesTitle": "本次运行的异常事件",
+    "preflightTrigger": "开局前置检查报告（通过放行）",
+    "declaredVersion": "声明 {{version}}",
+    "noResultsRunning": "运行刚启动，尚无逐项结果。",
+    "noResults": "本次运行没有逐项结果。"
+  },
+  "deploy": {
+    "start": "发起部署",
+    "containerStack": "部署容器栈",
+    "titleUpgrade": "版本与升级 · {{name}}",
+    "containerNote": "Cupbearer 将按 Compose 模板启动整套容器服务。",
+    "submitContainer": "启动容器栈",
+    "dryUpgrade": "演练升级",
+    "confirmSelfUpdate": "确认更新",
+    "confirmUpgrade": "确认升级",
+    "dryRunCount": "演练 {{n}} 个项目",
+    "deployCount": "部署 {{n}} 个项目",
+    "pickScope": "请选择部署范围",
+    "notManaged": "当前实例未纳管 Cupbearer 的部署，无法从工作台更新。",
+    "noManifest": "当前实例未加载 Cupbearer 的部署清单，无法从工作台更新。",
+    "selfUpdateWarning": "确认更新后，Cupbearer 会重启，工作台可能短暂断开。重启后请到「服务」确认当前版本和健康状态。如需回滚，须手动执行。",
+    "scopeLegend": "部署范围",
+    "scopeSelected": "选择项目",
+    "scopeAll": "全部可部署项目（{{n}} 个）",
+    "grailChannel": "Grail 发布通道 {{channel}}",
+    "channelLoading": "读取中…",
+    "channelUnavailable": "暂无法读取",
+    "localPathNote": "产物来源为本地文件。可选版本由项目清单登记。",
+    "dryRunLabel": "演练模式（dry-run）",
+    "dryRunHint": "只输出执行计划，不落盘不重启",
+    "autoRollbackLabel": "健康判定失败时自动回滚",
+    "autoRollbackHint": "默认开启；关闭后失败只记录不回退"
+  },
+  "rollback": {
+    "title": "回滚 {{project}}",
+    "start": "开始回滚",
+    "targetLabel": "目标版本（留空 = 自动选上一个非活跃版本）",
+    "placeholderAuto": "自动选择上一版本",
+    "placeholderExample": "例如 1.8.0",
+    "cascadeLabel": "级联回滚依赖本项目的项目",
+    "cascadeHint": "按依赖拓扑把依赖方一并切回兼容版本（上游语义由 Cupbearer 解释）",
+    "warning": "回滚会把 {{project}} 的活跃版本软链切换到目标版本并重启进程，属于变更操作。"
+  },
+  "versionPicker": {
+    "grailResolve": "按 Grail 清单解析",
+    "current": "当前 {{version}}",
+    "targetAria": "{{project}} 目标版本",
+    "defaultOption": "默认版本 · {{target}}",
+    "defaultLabel": "默认 {{target}}"
+  },
+  "artifacts": {
+    "projectLabel": "项目",
+    "channelLabel": "发布通道",
+    "refresh": "刷新产物",
+    "emptyChannel": "此通道暂无已发布产物。",
+    "emptyNode": "此节点暂无项目。",
+    "yanked": "已撤回",
+    "grace": "待下线",
+    "available": "可选用",
+    "removeAt": "计划下线时间 {{time}}",
+    "hasCopy": "本节点有副本",
+    "noCopy": "本节点暂无副本",
+    "firstPage": "返回第一页",
+    "nextPage": "下一页",
+    "feedback": "{{version}} · {{action}}成功",
+    "tokenLabel": "原站分发管理令牌"
+  },
+  "artifactActions": {
+    "yank": "撤回版本",
+    "unyank": "取消撤回",
+    "deprecate": "安排下线",
+    "cancelDeprecate": "取消下线",
+    "yankDetail": "撤回后，自动选版会跳过这个版本。已部署的服务继续运行。",
+    "unyankDetail": "取消撤回后，版本将按当前宽限期状态参与自动选版。",
+    "deprecateDetail": "版本立即退出自动选版。经过 7 天宽限期后，原站会清理该版本。",
+    "cancelDeprecateDetail": "取消计划下线。若版本仍处于撤回状态，自动选版会继续跳过它。"
+  }
+}

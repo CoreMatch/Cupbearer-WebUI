@@ -1,1 +1,191 @@
-{}
+{
+  "header": {
+    "updateCupbearer": "Update Cupbearer"
+  },
+  "tabs": {
+    "services": "Services",
+    "runs": "Runs",
+    "diagnostics": "Diagnostics",
+    "settings": "Settings",
+    "ariaLabel": "Workbench"
+  },
+  "badges": {
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "foreignManager": "Outside this system · {{label}}",
+    "externalDep": "External dependency"
+  },
+  "outcomes": {
+    "pending": "Pending",
+    "up-to-date": "Up to date",
+    "deployed": "Deployed",
+    "triggered": "Container stack started",
+    "rolled-back": "Rolled back",
+    "reachable": "Dependency reachable",
+    "failed": "Failed",
+    "skipped": "Skipped",
+    "foreign": "Foreign (read-only)",
+    "plugin": "Plugin (registered only)",
+    "dry-run": "Dry run"
+  },
+  "runTypes": {
+    "deploy": "Deploy",
+    "rollback": "Rollback",
+    "containerTrigger": "Container stack deploy"
+  },
+  "channel": {
+    "title": "Global Release Channel (Grail)",
+    "currentValue": "Current value:",
+    "hint": "One change takes effect for every Grail-sourced project at once; Docker/container paths do not use Grail channels and are limited to Release.",
+    "save": "Save Channel (All Projects)",
+    "saving": "Saving…",
+    "saved": "Saved as the global channel “{{label}}”: it will take effect at the next deploy (no automatic redeploy, project manifests are not rewritten).",
+    "saveFailed": "Save failed: {{message}}",
+    "default": "Default (per project manifest)",
+    "release": "Release",
+    "candidate": "Candidate",
+    "ci": "CI"
+  },
+  "errorPayload": {
+    "validationErrors": "Validation Errors",
+    "rejectedProjects": "Rejected Projects"
+  },
+  "preflight": {
+    "title": "Preflight Report ({{mode}} · {{time}} · {{scope}})",
+    "blockers": "Blockers ({{n}})",
+    "warnings": "Warnings ({{n}})",
+    "allPassed": "All checks passed.",
+    "scope": "Scope: {{list}}",
+    "scopeAll": "Full scope"
+  },
+  "trigger": {
+    "rejected": "Action rejected",
+    "rejectedStatus": " (Cupbearer HTTP {{status}})"
+  },
+  "actions": {
+    "close": "Close",
+    "confirm": "Confirm"
+  },
+  "diagnostics": {
+    "title": "Orchestration Diagnostics",
+    "refresh": "Refresh",
+    "reachable": "Reachable",
+    "unreachable": "Unreachable",
+    "validationTitle": "Manifest Validation",
+    "validationOk": "Aggregate validation passed — all manifests are accepted by the orchestrator.",
+    "validationFailed": "Aggregate validation found {{n}} error(s); Cupbearer will refuse to start any deploy/rollback run.",
+    "errorList": "Errors ({{n}})",
+    "warningList": "Warnings ({{n}})",
+    "manifestLoadErrors": "Manifest Load Errors ({{n}})"
+  },
+  "services": {
+    "title": "Service Status",
+    "refresh": "Refresh",
+    "importServices": "Import Services",
+    "importDialog": "Import Existing Services",
+    "startDeploy": "Start Deploy",
+    "bannerValidationErrors": "Manifest validation has {{n}} error(s)",
+    "bannerDaemonUnreachable": "Daemons unreachable ({{list}})",
+    "bannerUnreadable": "Unable to read manifests or validation results",
+    "listSeparator": ", ",
+    "viewDiagnostics": "View Diagnostics",
+    "empty": "No services yet.",
+    "colService": "Service",
+    "colHealth": "Health",
+    "colCurrentVersion": "Current Version",
+    "colActions": "Actions",
+    "healthUnknown": "Not reported",
+    "healthOk": "Healthy",
+    "healthBad": "Unhealthy",
+    "declaredManager": "Declared in manifest: {{label}}",
+    "declaredVersion": "Declared {{version}}",
+    "upgrade": "Version & Upgrade",
+    "rollback": "Rollback",
+    "readOnly": "Read-only",
+    "updatedAt": "Updated at {{time}}"
+  },
+  "runs": {
+    "title": "Run History",
+    "refresh": "Refresh List",
+    "empty": "No runs yet.",
+    "outcomeCount": "{{label}} × {{count}}",
+    "detailTitle": "Run Details",
+    "notesTitle": "Anomalies in This Run",
+    "preflightTrigger": "Opening Preflight Report (Passed to Proceed)",
+    "declaredVersion": "Declared {{version}}",
+    "noResultsRunning": "The run just started; no per-project results yet.",
+    "noResults": "This run has no per-project results."
+  },
+  "deploy": {
+    "start": "Start Deploy",
+    "containerStack": "Deploy Container Stack",
+    "titleUpgrade": "Version & Upgrade · {{name}}",
+    "containerNote": "Cupbearer will start the full container stack from the Compose template.",
+    "submitContainer": "Start Container Stack",
+    "dryUpgrade": "Dry-Run Upgrade",
+    "confirmSelfUpdate": "Confirm Update",
+    "confirmUpgrade": "Confirm Upgrade",
+    "dryRunCount": "Dry-run {{n}} project(s)",
+    "deployCount": "Deploy {{n}} project(s)",
+    "pickScope": "Select a deploy scope",
+    "notManaged": "This instance does not manage Cupbearer's deployment, so it cannot be updated from the workbench.",
+    "noManifest": "This instance has not loaded Cupbearer's deploy manifest, so it cannot be updated from the workbench.",
+    "selfUpdateWarning": "After you confirm, Cupbearer restarts and the workbench may briefly disconnect. Once it is back, check the current version and health under “Services”. Rollback must be triggered manually if needed.",
+    "scopeLegend": "Deploy Scope",
+    "scopeSelected": "Select projects",
+    "scopeAll": "All deployable projects ({{n}})",
+    "grailChannel": "Grail release channel {{channel}}",
+    "channelLoading": "loading…",
+    "channelUnavailable": "unavailable",
+    "localPathNote": "Artifacts come from local files. Available versions are registered in the project manifest.",
+    "dryRunLabel": "Dry-run mode",
+    "dryRunHint": "Outputs the execution plan only — no writes, no restarts",
+    "autoRollbackLabel": "Auto-rollback on failed health check",
+    "autoRollbackHint": "On by default; when off, failures are recorded without reverting"
+  },
+  "rollback": {
+    "title": "Rollback {{project}}",
+    "start": "Start Rollback",
+    "targetLabel": "Target version (blank = automatically pick the previous inactive version)",
+    "placeholderAuto": "Auto-select previous version",
+    "placeholderExample": "e.g. 1.8.0",
+    "cascadeLabel": "Cascade rollback to dependent projects",
+    "cascadeHint": "Switch dependents back to compatible versions following the dependency topology (upstream semantics are interpreted by Cupbearer)",
+    "warning": "Rollback switches {{project}}'s active-version symlink to the target version and restarts the process — this is a mutating operation."
+  },
+  "versionPicker": {
+    "grailResolve": "Resolved via Grail manifest",
+    "current": "Current {{version}}",
+    "targetAria": "Target version for {{project}}",
+    "defaultOption": "Default · {{target}}",
+    "defaultLabel": "Default {{target}}"
+  },
+  "artifacts": {
+    "projectLabel": "Project",
+    "channelLabel": "Release channel",
+    "refresh": "Refresh Artifacts",
+    "emptyChannel": "No published artifacts in this channel.",
+    "emptyNode": "No projects on this node.",
+    "yanked": "Yanked",
+    "grace": "Pending removal",
+    "available": "Selectable",
+    "removeAt": "Scheduled removal {{time}}",
+    "hasCopy": "Copy on this node",
+    "noCopy": "No copy on this node",
+    "firstPage": "Back to First Page",
+    "nextPage": "Next Page",
+    "feedback": "{{version}}: {{action}} succeeded",
+    "tokenLabel": "Origin distribution admin token"
+  },
+  "artifactActions": {
+    "yank": "Yank version",
+    "unyank": "Unyank version",
+    "deprecate": "Schedule removal",
+    "cancelDeprecate": "Cancel removal",
+    "yankDetail": "After yanking, automatic version selection skips this version. Deployed services keep running.",
+    "unyankDetail": "After unyanking, the version rejoins automatic selection according to its current grace-period state.",
+    "deprecateDetail": "The version immediately leaves automatic selection. After a 7-day grace period, the origin purges it.",
+    "cancelDeprecateDetail": "Cancels the scheduled removal. If the version is still yanked, automatic selection will keep skipping it."
+  }
+}

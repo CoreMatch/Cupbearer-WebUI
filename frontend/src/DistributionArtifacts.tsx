@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Dialog, Field, Input, Spinner } from "@ha/ui";
 import { api, type ArtifactStateAction, type DistributionArtifact, type DistributionCatalog } from "./api";
 
-const actionLabels: Record<ArtifactStateAction, string> = {
-  yank: "撤回版本",
-  unyank: "取消撤回",
-  deprecate: "安排下线",
-  "cancel-deprecate": "取消下线",
+const ACTION_LABEL_KEYS: Record<ArtifactStateAction, string> = {
+  yank: "artifactActions.yank",
+  unyank: "artifactActions.unyank",
+  deprecate: "artifactActions.deprecate",
+  "cancel-deprecate": "artifactActions.cancelDeprecate",
 };
 
-const actionDetails: Record<ArtifactStateAction, string> = {
-  yank: "撤回后，自动选版会跳过这个版本。已部署的服务继续运行。",
-  unyank: "取消撤回后，版本将按当前宽限期状态参与自动选版。",
-  deprecate: "版本立即退出自动选版。经过 7 天宽限期后，原站会清理该版本。",
-  "cancel-deprecate": "取消计划下线。若版本仍处于撤回状态，自动选版会继续跳过它。",
+const ACTION_DETAIL_KEYS: Record<ArtifactStateAction, string> = {
+  yank: "artifactActions.yankDetail",
+  unyank: "artifactActions.unyankDetail",
+  deprecate: "artifactActions.deprecateDetail",
+  "cancel-deprecate": "artifactActions.cancelDeprecateDetail",
 };
 
 function formatTime(value: string) {
@@ -22,6 +23,7 @@ function formatTime(value: string) {
 }
 
 export default function DistributionArtifacts({ canManage }: { canManage: boolean }) {
+  const { t } = useTranslation("orchestration");
   const [catalog, setCatalog] = useState<DistributionCatalog>();
   const [project, setProject] = useState("");
   const [channel, setChannel] = useState("release");
@@ -80,7 +82,7 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
     setActionError("");
     try {
       await api.changeArtifactState(project, channel, target.version, target.action, adminToken.trim());
-      setFeedback(`${target.version} · ${actionLabels[target.action]}成功`);
+      setFeedback(t("artifacts.feedback", { version: target.version, action: t(ACTION_LABEL_KEYS[target.action]) }));
       setTarget(undefined);
       setReload((value) => value + 1);
     } catch (cause) {
@@ -94,14 +96,14 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
   return (
     <div className="space-y-4 border-t border-edge pt-4">
       <div className="flex flex-wrap items-end gap-4">
-        <Field label="项目">
+        <Field label={t("artifacts.projectLabel")}>
           <select className="rounded border border-edge bg-base px-3 py-2" value={project}
             disabled={!catalog?.projects.length || Boolean(target)}
             onChange={(event) => { setLoading(true); setProject(event.target.value); setCursor(""); setFeedback(""); }}>
             {catalog?.projects.map((name) => <option key={name}>{name}</option>)}
           </select>
         </Field>
-        <Field label="发布通道">
+        <Field label={t("artifacts.channelLabel")}>
           <select className="rounded border border-edge bg-base px-3 py-2" value={channel}
             disabled={!project || Boolean(target)}
             onChange={(event) => { setLoading(true); setChannel(event.target.value); setCursor(""); setFeedback(""); }}>
@@ -110,11 +112,11 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
             <option value="ci">CI</option>
           </select>
         </Field>
-        <Button size="sm" variant="outline" onClick={() => setReload((value) => value + 1)} disabled={loading}>刷新产物</Button>
+        <Button size="sm" variant="outline" onClick={() => setReload((value) => value + 1)} disabled={loading}>{t("artifacts.refresh")}</Button>
       </div>
       {feedback ? <div role="status" className="text-sm text-ink-muted">{feedback}</div> : null}
       {loading ? <Spinner /> : error ? <Banner tone="danger">{error}</Banner> : !catalog?.versions.length ? (
-        <p className="text-sm text-ink-muted">{project ? "此通道暂无已发布产物。" : "此节点暂无项目。"}</p>
+        <p className="text-sm text-ink-muted">{project ? t("artifacts.emptyChannel") : t("artifacts.emptyNode")}</p>
       ) : (
         <ul className="space-y-3">
           {catalog.versions.map((artifact) => (
@@ -122,25 +124,25 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="font-mono">{artifact.version}</strong>
-                  {artifact.state.yanked ? <Badge tone="warn">已撤回</Badge> : null}
-                  {artifact.state.grace ? <Badge tone="warn">待下线</Badge> : null}
-                  {!artifact.state.yanked && !artifact.state.grace ? <Badge tone="ok">可选用</Badge> : null}
+                  {artifact.state.yanked ? <Badge tone="warn">{t("artifacts.yanked")}</Badge> : null}
+                  {artifact.state.grace ? <Badge tone="warn">{t("artifacts.grace")}</Badge> : null}
+                  {!artifact.state.yanked && !artifact.state.grace ? <Badge tone="ok">{t("artifacts.available")}</Badge> : null}
                   <span className="text-sm text-ink-muted">{formatTime(artifact.published_at)}</span>
                 </div>
                 {canManage ? <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => openAction(artifact, artifact.state.yanked ? "unyank" : "yank")}>
-                    {actionLabels[artifact.state.yanked ? "unyank" : "yank"]}
+                    {t(ACTION_LABEL_KEYS[artifact.state.yanked ? "unyank" : "yank"])}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => openAction(artifact, artifact.state.grace ? "cancel-deprecate" : "deprecate")}>
-                    {actionLabels[artifact.state.grace ? "cancel-deprecate" : "deprecate"]}
+                    {t(ACTION_LABEL_KEYS[artifact.state.grace ? "cancel-deprecate" : "deprecate"])}
                   </Button>
                 </div> : null}
               </div>
-              {artifact.state.remove_at ? <p className="text-sm text-ink-muted">计划下线时间 {formatTime(artifact.state.remove_at)}</p> : null}
+              {artifact.state.remove_at ? <p className="text-sm text-ink-muted">{t("artifacts.removeAt", { time: formatTime(artifact.state.remove_at) })}</p> : null}
               <ul className="space-y-2 text-sm">
                 {artifact.resources.map((file) => (
                   <li key={file.platform} className="break-all">
-                    <div>{file.name} · {file.platform} · {file.size.toLocaleString()} B · {file.stored_locally ? "本节点有副本" : "本节点暂无副本"}</div>
+                    <div>{file.name} · {file.platform} · {file.size.toLocaleString()} B · {file.stored_locally ? t("artifacts.hasCopy") : t("artifacts.noCopy")}</div>
                     <div className="font-mono text-ink-muted">{file.digest}</div>
                     <div className="font-mono text-ink-muted">{file.url}</div>
                   </li>
@@ -152,23 +154,23 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
       )}
       {!loading && !error && (cursor || catalog?.next_cursor) ? (
         <div className="flex flex-wrap gap-2">
-          {cursor ? <Button size="sm" variant="outline" onClick={() => { setLoading(true); setCursor(""); }}>返回第一页</Button> : null}
-          {catalog?.next_cursor ? <Button size="sm" variant="outline" onClick={() => { setLoading(true); setCursor(catalog.next_cursor); }}>下一页</Button> : null}
+          {cursor ? <Button size="sm" variant="outline" onClick={() => { setLoading(true); setCursor(""); }}>{t("artifacts.firstPage")}</Button> : null}
+          {catalog?.next_cursor ? <Button size="sm" variant="outline" onClick={() => { setLoading(true); setCursor(catalog.next_cursor); }}>{t("artifacts.nextPage")}</Button> : null}
         </div>
       ) : null}
       <Dialog
         open={Boolean(target)}
         onClose={closeAction}
-        title={target ? actionLabels[target.action] : ""}
+        title={target ? t(ACTION_LABEL_KEYS[target.action]) : ""}
         footer={<>
-          <Button variant="ghost" onClick={closeAction} disabled={saving}>取消</Button>
-          <Button variant="primary" onClick={() => void submitAction()} disabled={saving || !adminToken.trim()}>确认</Button>
+          <Button variant="ghost" onClick={closeAction} disabled={saving}>{t("common:cancel")}</Button>
+          <Button variant="primary" onClick={() => void submitAction()} disabled={saving || !adminToken.trim()}>{t("actions.confirm")}</Button>
         </>}
       >
         {target ? <div className="space-y-3">
           <p className="break-all font-mono">{project} / {channel} / {target.version}</p>
-          <p>{actionDetails[target.action]}</p>
-          <Field label="原站分发管理令牌">
+          <p>{t(ACTION_DETAIL_KEYS[target.action])}</p>
+          <Field label={t("artifacts.tokenLabel")}>
             <Input type="password" autoComplete="off" value={adminToken} disabled={saving}
               onChange={(event) => setAdminToken(event.target.value)} />
           </Field>
