@@ -11,6 +11,21 @@ export type DistributionStatus =
   | { enabled: false }
   | { enabled: true; role: "root" | "mirror"; listen: string; upstream_host?: string };
 
+export type ArtifactStateAction = "yank" | "unyank" | "deprecate" | "cancel-deprecate";
+
+export type DistributionArtifact = {
+  version: string;
+  published_at: string;
+  state: { yanked: boolean; grace: boolean; remove_at?: string };
+  resources: { name: string; platform: string; digest: string; size: number; url: string; stored_locally: boolean }[];
+};
+
+export type DistributionCatalog = {
+  projects: string[];
+  versions: DistributionArtifact[];
+  next_cursor: string;
+};
+
 export type DeployManifestEntry = {
   project: string;
   kind: string; // service | external | plugin
@@ -396,6 +411,13 @@ export const api = {
 
   cupbearerHealthz: (signal?: AbortSignal) =>
     requestEnvelope<{ data?: { distribution?: DistributionStatus } }>("/api/cupbearer/healthz", { signal }),
+  distributionArtifacts: (query: URLSearchParams, signal: AbortSignal) =>
+    requestEnvelope<DistributionCatalog>(`/api/distribution/artifacts?${query.toString()}`, { signal }),
+  changeArtifactState: (project: string, channel: string, version: string, action: ArtifactStateAction, adminToken: string) =>
+    requestEnvelope<unknown>(`/api/distribution/artifacts/${[project, channel, version, action].map(encodeURIComponent).join("/")}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
   orchestrationManifests: async () => normalizeManifests(await requestEnvelope<DeployManifests>("/api/orchestration/manifest")),
   orchestrationValidation: async () => normalizeValidation(await requestEnvelope<DeployValidation>("/api/orchestration/validation")),
   orchestrationDiscovery: async () => {

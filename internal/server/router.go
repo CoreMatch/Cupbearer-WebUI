@@ -54,6 +54,8 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		api.POST("/projects/:name/initialize", handler.InitializeProject)
 		api.GET("/cupbearer/healthz", handler.GetCupbearerHealthz)
 		api.GET("/cupbearer/manifest", handler.GetCupbearerManifest)
+		api.GET("/distribution/artifacts", handler.GetDistributionArtifacts)
+		api.POST("/distribution/artifacts/:project/:channel/:version/:action", handler.ChangeDistributionArtifact)
 		api.GET("/request-log", handler.GetRequestLog)
 
 		orchestration := api.Group("/orchestration")

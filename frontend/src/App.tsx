@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
 import { api, ApiError, type DistributionStatus, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
+import DistributionArtifacts from "./DistributionArtifacts";
 import WizardView from "./WizardView";
 import ImportView from "./ImportView";
 import { clearWizardState, loadWizardState } from "./wizard/state";
@@ -12,8 +13,9 @@ import { clearWizardState, loadWizardState } from "./wizard/state";
 
 type SetupView = "choose" | "deploy" | "import" | "services";
 
-function DistributionSummary() {
+function DistributionSummary({ canOperate }: { canOperate: boolean }) {
   const [status, setStatus] = useState<DistributionStatus>();
+  const [showArtifacts, setShowArtifacts] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,7 +33,14 @@ function DistributionSummary() {
 
   return (
     <section className="space-y-3 rounded-lg border border-edge bg-panel p-6">
-      <h2 className="text-xl font-bold text-ink">分发节点</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-bold text-ink">分发节点</h2>
+        {canOperate ? (
+          <Button size="sm" variant="outline" aria-expanded={showArtifacts} onClick={() => setShowArtifacts(!showArtifacts)}>
+            {showArtifacts ? "收起分发产物" : status.role === "root" ? "管理分发产物" : "查看分发产物"}
+          </Button>
+        ) : null}
+      </div>
       <dl className="flex flex-wrap gap-x-8 gap-y-3">
         <div>
           <dt className="text-sm text-ink-muted">节点角色</dt>
@@ -53,6 +62,7 @@ function DistributionSummary() {
           </div>
         )}
       </dl>
+      {canOperate && showArtifacts ? <DistributionArtifacts canManage={status.role === "root"} /> : null}
     </section>
   );
 }
@@ -280,7 +290,7 @@ export default function App() {
           </div>
         </header>
 
-        <DistributionSummary />
+        <DistributionSummary canOperate={session.authenticated} />
 
         {!session.authenticated ? (
           <Banner tone="warn">

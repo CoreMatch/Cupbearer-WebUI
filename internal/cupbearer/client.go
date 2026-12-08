@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -219,6 +220,10 @@ func (c *Client) BootstrapRunRaw(ctx context.Context, id string) (json.RawMessag
 // doRaw 发送请求并返回标准信封中的 data 段原始 JSON。
 // withAuth 为 true 时注入部署凭据（X-Deploy-Token）；未配置则 fail-closed。
 func (c *Client) doRaw(ctx context.Context, method, path string, body any, withAuth bool) (json.RawMessage, *UpstreamError) {
+	return c.doRawWithAuthorization(ctx, method, path, body, withAuth, "")
+}
+
+func (c *Client) doRawWithAuthorization(ctx context.Context, method, path string, body any, withAuth bool, authorization string) (json.RawMessage, *UpstreamError) {
 	if withAuth && !c.TokenConfigured() {
 		return nil, &UpstreamError{Transport: true, Message: "deploy token is not configured on this Cupbearer-WebUI"}
 	}
@@ -241,6 +246,9 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body any, withA
 	}
 	if withAuth {
 		req.Header.Set("X-Deploy-Token", c.token)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
 	}
 
 	// 触发类调用允许上游做更久的计划/预检。基础设施一键端点要等
@@ -294,6 +302,18 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body any, withA
 		return nil, &UpstreamError{Transport: true, Message: "cupbearer response missing data field"}
 	}
 	return envelope.Data, nil
+}
+
+func (c *Client) DistributionArtifacts(ctx context.Context, query url.Values) (json.RawMessage, *UpstreamError) {
+	path := "/api/v1/distribution/artifacts"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doRaw(ctx, http.MethodGet, path, nil, true)
+}
+
+func (c *Client) ChangeDistributionArtifact(ctx context.Context, suffix, authorization string) (json.RawMessage, *UpstreamError) {
+	return c.doRawWithAuthorization(ctx, http.MethodPost, "/api/v1/distribution/artifacts/"+suffix, struct{}{}, true, authorization)
 }
 
 // parseEnvelope 尽力解析 {success, message, code} 信封；解析失败返回零值。
