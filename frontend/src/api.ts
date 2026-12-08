@@ -250,6 +250,45 @@ export function describeApiError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// 后端结构化文案（internal/models/message.go）：按 code 查 errors 字典并
+// 用 params 插值，未登记时回退 text 原文。
+export type BackendMessage = {
+  code?: string;
+  params?: Record<string, unknown>;
+  text?: string;
+};
+
+export function messageText(m: BackendMessage | null | undefined): string {
+  if (!m) return "";
+  if (m.code) {
+    return i18n.t(`errors:${m.code}`, {
+      defaultValue: m.text || m.code,
+      ns: "errors",
+      ...(m.params ?? {}),
+    });
+  }
+  return m.text ?? "";
+}
+
+// 失败信封 → ApiError：message 在进入界面文案链路前就按 code 本地化
+//（catch 处直接读 err.message 的既有写法因此自动获得翻译）。
+function failureFromEnvelope(
+  body: { message?: string; code?: string; upstream_status?: number; data?: unknown },
+  status: number,
+): ApiFailure {
+  const raw = body.message || i18n.t("api:requestFailed", { status });
+  const message = body.code
+    ? i18n.t(`errors:${body.code}`, { defaultValue: raw, ns: "errors" })
+    : raw;
+  return {
+    status,
+    message,
+    code: body.code,
+    upstream_status: body.upstream_status,
+    data: body.data as UpstreamErrorData | undefined,
+  };
+}
+
 // requestEnvelope 调用本进程 /api/*：成功返回 data 段；失败抛出 ApiError，
 // 保留后端翻译后的 message 与上游 data 段（分项错误必须读得到）。
 export async function requestEnvelope<T>(path: string, init?: RequestInit): Promise<T> {
@@ -272,13 +311,7 @@ export async function requestEnvelope<T>(path: string, init?: RequestInit): Prom
   }
 
   if (!response.ok || body.success === false) {
-    throw new ApiError({
-      status: response.status,
-      message: body.message || i18n.t("api:requestFailed", { status: response.status }),
-      code: body.code,
-      upstream_status: body.upstream_status,
-      data: body.data as UpstreamErrorData | undefined,
-    });
+    throw new ApiError(failureFromEnvelope(body, response.status));
   }
   return body.data as T;
 }
@@ -947,13 +980,7 @@ async function requestFormEnvelope<T>(path: string, form: FormData): Promise<T> 
   }
 
   if (!response.ok || body.success === false) {
-    throw new ApiError({
-      status: response.status,
-      message: body.message || i18n.t("api:requestFailed", { status: response.status }),
-      code: body.code,
-      upstream_status: body.upstream_status,
-      data: body.data as UpstreamErrorData | undefined,
-    });
+    throw new ApiError(failureFromEnvelope(body, response.status));
   }
   return body.data as T;
 }
