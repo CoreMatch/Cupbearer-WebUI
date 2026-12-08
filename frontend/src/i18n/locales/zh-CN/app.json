@@ -1,0 +1,44 @@
+{
+  "distribution": {
+    "title": "分发节点",
+    "collapseArtifacts": "收起分发产物",
+    "manageArtifacts": "管理分发产物",
+    "viewArtifacts": "查看分发产物",
+    "role": "节点角色",
+    "rootRole": "顶级原站",
+    "mirrorRole": "下级镜像",
+    "listen": "监听地址",
+    "upstreamHost": "直接上游",
+    "publishEntry": "发布入口"
+  },
+  "login": {
+    "title": "操作员登录",
+    "intro": "本面板复用既有运维身份：输入 Cupbearer 部署凭据即可登录。凭据只用于这一次校验，浏览器之后只持有随机会话，任何响应都不回显凭据。",
+    "fieldLabel": "部署凭据（部署/回滚共用的运维身份）",
+    "submit": "登录",
+    "invalidCredentials": "运维身份校验未通过：请检查输入是否与 Cupbearer 部署凭据一致。"
+  },
+  "session": {
+    "failed": "无法获取会话状态"
+  },
+  "shell": {
+    "pageTitle": "Cupbearer 工作台",
+    "loggedIn": "已登录",
+    "logout": "退出登录",
+    "trustedSession": "本机受信会话",
+    "readOnlyMode": "只读模式",
+    "noTokenBanner": "本实例未配置部署凭据（cupbearer.token）：处于免登录模式，只读视图可用，触发部署/回滚会被后端拒绝（503）。",
+    "backToSetup": "返回首次设置",
+    "viewWorkbench": "查看工作台",
+    "firstSetup": "首次设置",
+    "continueWizard": "继续部署向导",
+    "startDeploy": "开荒部署",
+    "startImport": "开荒导入",
+    "enterServices": "进入服务列表"
+  },
+  "setup": {
+    "unknown": "无法确认开荒状态。",
+    "incomplete": "Cupbearer 尚未记录成功的部署或导入。",
+    "receiptPending": "开荒流程已结束，但后端尚未登记分支特定的完成回执（回执由后端在分支检查通过后生成）。可以先进入工作台查看当前状态。"
+  }
+}

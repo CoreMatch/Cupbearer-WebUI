@@ -1,0 +1,44 @@
+{
+  "distribution": {
+    "title": "Distribution node",
+    "collapseArtifacts": "Collapse artifacts",
+    "manageArtifacts": "Manage artifacts",
+    "viewArtifacts": "View artifacts",
+    "role": "Node role",
+    "rootRole": "Top-level origin",
+    "mirrorRole": "Downstream mirror",
+    "listen": "Listen address",
+    "upstreamHost": "Direct upstream",
+    "publishEntry": "Publish entry"
+  },
+  "login": {
+    "title": "Operator login",
+    "intro": "This panel reuses the existing operations identity: sign in with the Cupbearer deploy credential. The credential is used only for this check — the browser then holds a random session, and no response ever echoes the credential.",
+    "fieldLabel": "Deploy credential (shared ops identity for deploy/rollback)",
+    "submit": "Sign in",
+    "invalidCredentials": "Operations identity check failed: verify the input matches the Cupbearer deploy credential."
+  },
+  "session": {
+    "failed": "Unable to fetch session status"
+  },
+  "shell": {
+    "pageTitle": "Cupbearer Workbench",
+    "loggedIn": "Signed in",
+    "logout": "Sign out",
+    "trustedSession": "Trusted local session",
+    "readOnlyMode": "Read-only mode",
+    "noTokenBanner": "This instance has no deploy credential configured (cupbearer.token): login-free mode is active, read-only views work, and deploy/rollback triggers are rejected by the backend (503).",
+    "backToSetup": "Back to first-time setup",
+    "viewWorkbench": "Open workbench",
+    "firstSetup": "First-time setup",
+    "continueWizard": "Resume deploy wizard",
+    "startDeploy": "Start deploy",
+    "startImport": "Start import",
+    "enterServices": "Enter service list"
+  },
+  "setup": {
+    "unknown": "Unable to confirm setup status.",
+    "incomplete": "Cupbearer has not recorded a successful deploy or import yet.",
+    "receiptPending": "The first-run flow has finished, but no branch-specific completion receipt has been recorded by the backend (receipts are generated after the branch checks pass). You can open the workbench to see the current state."
+  }
+}

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
 import { api, ApiError, type DistributionStatus, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
 import DistributionArtifacts from "./DistributionArtifacts";
 import WizardView from "./WizardView";
 import ImportView from "./ImportView";
+import LanguageToggle from "./i18n/LanguageToggle";
 import { clearWizardState, loadWizardState } from "./wizard/state";
 
 // 会话门：配置了 cupbearer.token 的实例必须先登录（登录校验复用的就是
@@ -14,6 +16,7 @@ import { clearWizardState, loadWizardState } from "./wizard/state";
 type SetupView = "choose" | "deploy" | "import" | "services";
 
 function DistributionSummary({ canOperate }: { canOperate: boolean }) {
+  const { t } = useTranslation("app");
   const [status, setStatus] = useState<DistributionStatus>();
   const [showArtifacts, setShowArtifacts] = useState(false);
 
@@ -34,30 +37,34 @@ function DistributionSummary({ canOperate }: { canOperate: boolean }) {
   return (
     <section className="space-y-3 rounded-lg border border-edge bg-panel p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold text-ink">分发节点</h2>
+        <h2 className="text-xl font-bold text-ink">{t("distribution.title")}</h2>
         {canOperate ? (
           <Button size="sm" variant="outline" aria-expanded={showArtifacts} onClick={() => setShowArtifacts(!showArtifacts)}>
-            {showArtifacts ? "收起分发产物" : status.role === "root" ? "管理分发产物" : "查看分发产物"}
+            {showArtifacts
+              ? t("distribution.collapseArtifacts")
+              : status.role === "root"
+                ? t("distribution.manageArtifacts")
+                : t("distribution.viewArtifacts")}
           </Button>
         ) : null}
       </div>
       <dl className="flex flex-wrap gap-x-8 gap-y-3">
         <div>
-          <dt className="text-sm text-ink-muted">节点角色</dt>
-          <dd>{status.role === "root" ? "顶级原站" : "下级镜像"}</dd>
+          <dt className="text-sm text-ink-muted">{t("distribution.role")}</dt>
+          <dd>{status.role === "root" ? t("distribution.rootRole") : t("distribution.mirrorRole")}</dd>
         </div>
         <div>
-          <dt className="text-sm text-ink-muted">监听地址</dt>
+          <dt className="text-sm text-ink-muted">{t("distribution.listen")}</dt>
           <dd>{status.listen}</dd>
         </div>
         {status.role === "mirror" ? (
           <div>
-            <dt className="text-sm text-ink-muted">直接上游</dt>
+            <dt className="text-sm text-ink-muted">{t("distribution.upstreamHost")}</dt>
             <dd>{status.upstream_host}</dd>
           </div>
         ) : (
           <div>
-            <dt className="text-sm text-ink-muted">发布入口</dt>
+            <dt className="text-sm text-ink-muted">{t("distribution.publishEntry")}</dt>
             <dd>Grail CLI</dd>
           </div>
         )}
@@ -68,6 +75,7 @@ function DistributionSummary({ canOperate }: { canOperate: boolean }) {
 }
 
 function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const { t } = useTranslation("app");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +92,7 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
       onLoggedIn();
     } catch (err) {
       if (err instanceof ApiError && err.failure.status === 401) {
-        setError("运维身份校验未通过：请检查输入是否与 Cupbearer 部署凭据一致。");
+        setError(t("login.invalidCredentials"));
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -96,19 +104,19 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-6">
       <div className="w-full max-w-md rounded-lg border border-edge bg-panel px-8 py-10">
-        <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">Cupbearer WebUI</p>
-        <h1 className="mb-2 mt-2 text-2xl font-bold text-ink">操作员登录</h1>
-        <p className="mb-6 text-base leading-relaxed text-ink-muted">
-          本面板复用既有运维身份：输入 Cupbearer 部署凭据即可登录。凭据只用于这一次校验，
-          浏览器之后只持有随机会话，任何响应都不回显凭据。
-        </p>
+        <div className="mb-2 flex items-start justify-between gap-3">
+          <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">Cupbearer WebUI</p>
+          <LanguageToggle />
+        </div>
+        <h1 className="mb-2 mt-2 text-2xl font-bold text-ink">{t("login.title")}</h1>
+        <p className="mb-6 text-base leading-relaxed text-ink-muted">{t("login.intro")}</p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <Field label="部署凭据（部署/回滚共用的运维身份）">
+          <Field label={t("login.fieldLabel")}>
             <Input
               type="password"
               value={token}
@@ -120,7 +128,7 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
           {error ? <div className="mt-3 text-sm text-danger">{error}</div> : null}
           <Button type="submit" variant="primary" className="mt-6 w-full" disabled={busy || !token.trim()}>
             {busy ? <Spinner size={16} /> : null}
-            登录
+            {t("login.submit")}
           </Button>
         </form>
       </div>
@@ -129,6 +137,7 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
 }
 
 export default function App() {
+  const { t } = useTranslation("app");
   const [session, setSession] = useState<SessionStatus | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [setup, setSetup] = useState<{ complete: boolean } | null>(null);
@@ -199,7 +208,7 @@ export default function App() {
     try {
       const result = await api.setupStatus();
       if (!result.complete) {
-        setSetupError("Cupbearer 尚未记录成功的部署或导入。");
+        setSetupError(t("setup.incomplete"));
         return;
       }
       clearWizardState();
@@ -221,9 +230,7 @@ export default function App() {
         await finishSetup();
         return;
       }
-      setSetupNotice(
-        "开荒流程已结束，但后端尚未登记分支特定的完成回执（回执由后端在分支检查通过后生成）。可以先进入工作台查看当前状态。",
-      );
+      setSetupNotice(t("setup.receiptPending"));
       setView("services");
     } catch (err) {
       setSetupError(err instanceof Error ? err.message : String(err));
@@ -243,12 +250,13 @@ export default function App() {
       <main className="flex min-h-screen items-center justify-center px-6">
         <Banner tone="danger">
           <div>
-            <div className="font-semibold">无法获取会话状态</div>
+            <div className="font-semibold">{t("session.failed")}</div>
             <div className="mt-1">{sessionError}</div>
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadSession()}>
-            重试
+            {t("session.retry", { ns: "common" })}
           </Button>
+          <LanguageToggle />
         </Banner>
       </main>
     );
@@ -275,19 +283,22 @@ export default function App() {
             <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">
               Cupbearer WebUI
             </p>
-            <h1 className="mt-1 text-3xl font-bold text-ink">Cupbearer 工作台</h1>
+            <h1 className="mt-1 text-3xl font-bold text-ink">{t("shell.pageTitle")}</h1>
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
             <span className="contents" ref={setHeaderActions} />
+            <LanguageToggle />
             {session.auth_required ? (
               <>
-                <Badge tone="ok">已登录</Badge>
+                <Badge tone="ok">{t("shell.loggedIn")}</Badge>
                 <Button variant="ghost" size="sm" onClick={() => void logout()}>
-                  退出登录
+                  {t("shell.logout")}
                 </Button>
               </>
             ) : (
-              <Badge tone={session.authenticated ? "ok" : "warn"}>{session.authenticated ? "本机受信会话" : "只读模式"}</Badge>
+              <Badge tone={session.authenticated ? "ok" : "warn"}>
+                {session.authenticated ? t("shell.trustedSession") : t("shell.readOnlyMode")}
+              </Badge>
             )}
           </div>
         </header>
@@ -295,17 +306,16 @@ export default function App() {
         <DistributionSummary canOperate={session.authenticated} />
 
         {!session.authenticated ? (
-          <Banner tone="warn">
-            本实例未配置部署凭据（cupbearer.token）：处于免登录模式，只读视图可用，
-            触发部署/回滚会被后端拒绝（503）。
-          </Banner>
+          <Banner tone="warn">{t("shell.noTokenBanner")}</Banner>
         ) : null}
 
         {setupError ? (
           <Banner tone="danger">
-            <div>无法确认开荒状态。{setupError}</div>
+            <div>
+              {t("setup.unknown")} {setupError}
+            </div>
             <Button size="sm" variant="outline" onClick={() => void (setup ? finishSetup() : loadSetup())}>
-              重试
+              {t("session.retry", { ns: "common" })}
             </Button>
           </Banner>
         ) : null}
@@ -319,26 +329,28 @@ export default function App() {
         {setup?.complete || view === "services" ? (
           <>
             {!setup?.complete ? (
-              <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>返回首次设置</Button>
+              <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>
+                {t("shell.backToSetup")}
+              </Button>
             ) : null}
             <OrchestrationView canOperate={session.authenticated} headerActions={headerActions} />
           </>
         ) : !setup ? (
-          setupError ? <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button> : <Spinner />
+          setupError ? <Button variant="ghost" onClick={() => setView("services")}>{t("shell.viewWorkbench")}</Button> : <Spinner />
         ) : view === "choose" ? (
           <section className="space-y-4 rounded-lg border border-edge bg-panel p-6">
-            <h2 className="text-xl font-bold text-ink">首次设置</h2>
+            <h2 className="text-xl font-bold text-ink">{t("shell.firstSetup")}</h2>
             <div className="flex flex-wrap gap-3">
               <Button variant="primary" onClick={() => setView("deploy")}>
-                {loadWizardState().path ? "继续部署向导" : "开荒部署"}
+                {loadWizardState().path ? t("shell.continueWizard") : t("shell.startDeploy")}
               </Button>
-              <Button variant="outline" onClick={() => setView("import")}>开荒导入</Button>
-              <Button variant="ghost" onClick={() => setView("services")}>查看工作台</Button>
+              <Button variant="outline" onClick={() => setView("import")}>{t("shell.startImport")}</Button>
+              <Button variant="ghost" onClick={() => setView("services")}>{t("shell.viewWorkbench")}</Button>
             </div>
           </section>
         ) : (
           <>
-            <Button variant="ghost" onClick={() => setView("choose")}>返回首次设置</Button>
+            <Button variant="ghost" onClick={() => setView("choose")}>{t("shell.backToSetup")}</Button>
             {view === "deploy" ? (
               <WizardView onComplete={() => void finishFirstRun()} />
             ) : (
@@ -348,7 +360,7 @@ export default function App() {
                   onContinueToWizard={() => setView("deploy")}
                 />
                 {importedCount > 0 ? (
-                  <Button variant="primary" onClick={() => void finishSetup()}>进入服务列表</Button>
+                  <Button variant="primary" onClick={() => void finishSetup()}>{t("shell.enterServices")}</Button>
                 ) : null}
               </>
             )}

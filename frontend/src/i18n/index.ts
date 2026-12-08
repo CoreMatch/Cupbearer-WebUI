@@ -1,0 +1,85 @@
+import i18n from "i18next";
+import LanguageDetector from "i18next-browser-languagedetector";
+import { initReactI18next } from "react-i18next";
+
+import zhCNApp from "./locales/zh-CN/app.json";
+import zhCNCommon from "./locales/zh-CN/common.json";
+import zhCNWizard from "./locales/zh-CN/wizard.json";
+import zhCNFirstrun from "./locales/zh-CN/firstrun.json";
+import zhCNOrchestration from "./locales/zh-CN/orchestration.json";
+import zhCNApi from "./locales/zh-CN/api.json";
+import zhCNErrors from "./locales/zh-CN/errors.json";
+import enApp from "./locales/en/app.json";
+import enCommon from "./locales/en/common.json";
+import enWizard from "./locales/en/wizard.json";
+import enFirstrun from "./locales/en/firstrun.json";
+import enOrchestration from "./locales/en/orchestration.json";
+import enApi from "./locales/en/api.json";
+import enErrors from "./locales/en/errors.json";
+
+export const SUPPORTED_LANGS = ["zh-CN", "en"] as const;
+export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
+
+export const NAMESPACES = [
+  "common",
+  "app",
+  "wizard",
+  "firstrun",
+  "orchestration",
+  "api",
+  "errors",
+] as const;
+
+export const STORAGE_LANG_KEY = "cupbearer-webui.lang";
+
+void i18n
+  .use(LanguageDetector)
+  .use(initReactI18next)
+  .init({
+    resources: {
+      "zh-CN": {
+        app: zhCNApp,
+        common: zhCNCommon,
+        wizard: zhCNWizard,
+        firstrun: zhCNFirstrun,
+        orchestration: zhCNOrchestration,
+        api: zhCNApi,
+        errors: zhCNErrors,
+      },
+      en: {
+        app: enApp,
+        common: enCommon,
+        wizard: enWizard,
+        firstrun: enFirstrun,
+        orchestration: enOrchestration,
+        api: enApi,
+        errors: enErrors,
+      },
+    },
+    supportedLngs: SUPPORTED_LANGS,
+    // zh-TW 等中文变体归一到 zh-CN；其余未支持语言回落 zh-CN（现有基线）。
+    nonExplicitSupportedLngs: true,
+    fallbackLng: "zh-CN",
+    fallbackNS: "common",
+    ns: [...NAMESPACES],
+    defaultNS: "common",
+    detection: {
+      order: ["localStorage", "navigator"],
+      lookupLocalStorage: STORAGE_LANG_KEY,
+      caches: ["localStorage"],
+    },
+    interpolation: { escapeValue: false },
+  });
+
+function syncDocumentLang(lng: string) {
+  document.documentElement.lang = lng.startsWith("zh") ? "zh-CN" : lng;
+}
+
+syncDocumentLang(i18n.resolvedLanguage ?? "zh-CN");
+i18n.on("languageChanged", syncDocumentLang);
+
+export function setLang(lng: SupportedLang) {
+  void i18n.changeLanguage(lng);
+}
+
+export default i18n;
