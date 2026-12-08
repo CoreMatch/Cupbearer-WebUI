@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ha/ui";
 import { api, type PostSetupOverview, type PostSetupPendingItem, type PreviewPlan, type Receipt, type SelectionResolveResult } from "./api";
 import { ContainerSetupFlow, PostSetupPanel } from "./firstrun";
@@ -18,7 +19,7 @@ import {
   SupervisorStep,
 } from "./wizard/FirstRunSteps";
 import {
-  STEP_META,
+  stepMeta,
   STEP_ORDER,
   clearWizardState,
   defaultWizardState,
@@ -38,6 +39,7 @@ import {
 // 服务端负责，见 knowledge/0008 与 Cupbearer knowledge/0016）。
 
 export default function WizardView({ onComplete }: { onComplete: () => void }) {
+  const { t } = useTranslation("wizard");
   const [state, setState] = useState<WizardState>(() => loadWizardState());
   const [resumed] = useState(() => {
     const loaded = loadWizardState();
@@ -261,17 +263,18 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
     return "todo";
   }
 
-  const meta = STEP_META[state.step];
+  const meta = stepMeta(state.step);
+  const stepTitle = (id: StepId) => stepMeta(id).title;
 
   return (
     <div className="space-y-6">
       {resumed ? (
         <Banner tone="info">
           <div>
-            已从上次进度恢复（当前步骤：{meta.title}）。后端运行记录本来就是断点续跑的；这里恢复的是你填过的输入与所在步骤。
+            {t("shell.resumed", { title: meta.title })}
           </div>
           <Button variant="ghost" size="sm" onClick={restart}>
-            重新开始
+            {t("shell.restart")}
           </Button>
         </Banner>
       ) : null}
@@ -295,8 +298,8 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
               onClick={() => goTo(id)}
               className={`rounded-md border px-4 py-2 text-sm font-semibold transition-colors ${tone}`}
             >
-              {index + 1}. {STEP_META[id].title}
-              {mark === "skipped" ? "（已跳过）" : ""}
+              {index + 1}. {stepTitle(id)}
+              {mark === "skipped" ? t("shell.skippedTag") : ""}
               {mark === "done" ? " ✓" : ""}
             </button>
           );
@@ -311,7 +314,7 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
           </h2>
           <Collapsible className="mt-2">
             <CollapsibleTrigger className="text-sm text-ink-faint hover:text-ink">
-              为什么需要这一步？
+              {t("shell.whyStep")}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-muted">{meta.why}</p>
@@ -407,15 +410,15 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
         {postSetupOpen ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-ink">开荒后设置</h3>
+              <h3 className="text-base font-bold text-ink">{t("postSetup.title")}</h3>
               <Button variant="ghost" size="sm" onClick={() => setPostSetupOpen(false)}>
-                返回收据
+                {t("postSetup.back")}
               </Button>
             </div>
-            {postSetupLoading ? <Banner tone="info">正在读取实例范围的只读总览…</Banner> : null}
+            {postSetupLoading ? <Banner tone="info">{t("postSetup.loading")}</Banner> : null}
             {postSetupError ? (
               <Banner tone="warn">
-                <span>开荒后设置总览读取失败：{postSetupError}</span>
+                <span>{t("postSetup.loadFailed", { error: postSetupError })}</span>
               </Banner>
             ) : null}
             {postSetupOverview && !postSetupLoading ? (
@@ -428,43 +431,43 @@ export default function WizardView({ onComplete }: { onComplete: () => void }) {
       {/* 导航 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" onClick={prev} disabled={stepIndex === 0}>
-          ← 上一步
+          {t("shell.prev")}
         </Button>
         <div className="flex items-center gap-3">
           {state.step !== "path" && state.step !== "health" ? (
             <Button variant="ghost" onClick={skip}>
-              跳过这一步
+              {t("shell.skip")}
             </Button>
           ) : null}
           {state.step === "health" ? (
             <Button variant="primary" onClick={onComplete} disabled={!executeOk}>
-              进入服务列表
+              {t("shell.enterServices")}
             </Button>
           ) : state.step === "receipt" ? (
             // 回执步是最后一步：这里没有"下一步"，主按钮即完成开荒；
             // 没有分支特定回执时不允许完成（门槛与提示沿用既有机制）。
             <Button variant="primary" onClick={onComplete} disabled={!gatePassed && !state.skipped.includes(state.step)}>
-              完成开荒，进入服务列表
+              {t("shell.finish")}
             </Button>
           ) : (
             <Button variant="primary" onClick={next} disabled={!gatePassed && !state.skipped.includes(state.step)}>
-              下一步 →
+              {t("shell.next")}
             </Button>
           )}
         </div>
       </div>
       {!gatePassed && state.step !== "health" ? (
         <p className="text-right text-sm text-ink-faint">
-          本步尚未达成"下一步"条件：达成后按钮亮起；也可以跳过（跳过会留痕，被绕过的问题会在后续步骤再次出现）。
+          {t("shell.gateHint")}
         </p>
       ) : null}
 
       {state.skipped.length > 0 ? (
         <div className="text-sm text-ink-faint">
-          已跳过的步骤：
+          {t("shell.skippedLabel")}
           {state.skipped.map((id) => (
             <Badge key={id} tone="warn" className="ml-2">
-              {STEP_META[id].title}
+              {stepTitle(id)}
             </Badge>
           ))}
         </div>

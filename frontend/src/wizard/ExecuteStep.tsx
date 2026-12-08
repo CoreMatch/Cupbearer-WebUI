@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Panel, Spinner, type BadgeTone } from "@ha/ui";
 import { api, ApiError, isDeployable, type DeployManifests, type DeployStatusReport, type Run, type UpstreamErrorData } from "../api";
 import DeployVersionPicker from "../DeployVersionPicker";
@@ -7,19 +8,6 @@ import type { DeployPath } from "./state";
 // 第 6 步：执行。裸金属 = 勾选项目触发部署运行（建议先演练）；
 // 容器 = 一键触发整栈。运行快照经轮询推进到终态；失败给出分项与
 // 可执行建议，不只丢错误码。
-
-const OUTCOME_LABELS: Record<string, string> = {
-  pending: "等待中",
-  "up-to-date": "已是最新",
-  deployed: "已部署",
-  "rolled-back": "已回滚",
-  reachable: "依赖可达",
-  failed: "失败",
-  skipped: "跳过",
-  foreign: "非管辖(只读)",
-  plugin: "插件(只登记)",
-  "dry-run": "演练",
-};
 
 function outcomeTone(outcome: string): BadgeTone {
   switch (outcome) {
@@ -41,19 +29,6 @@ function outcomeTone(outcome: string): BadgeTone {
   }
 }
 
-function failureGuidance(data: UpstreamErrorData | undefined, message: string): string {
-  if (data?.preflight && data.preflight.blockers.length > 0) {
-    return "这是预检阻断：回到上一步看分项与处理方式。";
-  }
-  if (data?.errors && data.errors.length > 0) {
-    return "这是清单校验拒绝：回到第 4 步看分项错误。";
-  }
-  if (message.includes("run already in progress")) {
-    return "已有一次运行正在执行，可在工作台的「运行记录」中查看进度。";
-  }
-  return "修正后重新触发；运行记录会保留本次失败现场。";
-}
-
 export default function ExecuteStep({
   path,
   onResult,
@@ -61,6 +36,7 @@ export default function ExecuteStep({
   path: DeployPath | null;
   onResult: (ok: boolean) => void;
 }) {
+  const { t } = useTranslation("wizard");
   const [manifests, setManifests] = useState<DeployManifests | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
   const [targetVersions, setTargetVersions] = useState<Record<string, string>>({});
@@ -71,6 +47,20 @@ export default function ExecuteStep({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; data?: UpstreamErrorData; upstream?: number } | null>(null);
   const pollRef = useRef<number | null>(null);
+
+  // 失败分项与上游日志原样渲染，这里只翻译"下一步怎么做"的指引。
+  function failureGuidance(data: UpstreamErrorData | undefined, message: string): string {
+    if (data?.preflight && data.preflight.blockers.length > 0) {
+      return t("execute.guidancePreflight");
+    }
+    if (data?.errors && data.errors.length > 0) {
+      return t("execute.guidanceValidation");
+    }
+    if (message.includes("run already in progress")) {
+      return t("execute.guidanceInProgress");
+    }
+    return t("execute.guidanceDefault");
+  }
 
   useEffect(() => {
     api
@@ -165,16 +155,14 @@ export default function ExecuteStep({
     <div className="space-y-5">
       {path === "container" ? (
         <Banner tone="info">
-          容器路径：Cupbearer 按各项目清单已发布的镜像引用生成 compose override 并执行
-          <code> docker compose up -d</code>
-          ，结果如实回报为一次 container-trigger 运行。清单缺引用、模板缺服务会记入运行备注，不静默。
+          <Trans ns="wizard" i18nKey="execute.containerBanner" components={{ code: <code /> }} />
         </Banner>
       ) : (
         <section>
-          <h3 className="mb-2 text-base font-semibold text-ink">项目范围（不勾选 = 全量）</h3>
+          <h3 className="mb-2 text-base font-semibold text-ink">{t("execute.scopeTitle")}</h3>
           {deployable.length === 0 ? (
             <div className="text-sm text-ink-muted">
-              Cupbearer 当前没有报告可部署的项目。
+              {t("execute.noProjects")}
             </div>
           ) : (
             <div className="space-y-2">
@@ -222,8 +210,8 @@ export default function ExecuteStep({
                 className="h-4 w-4 accent-[var(--ha-accent)]"
               />
               <span>
-                演练模式（dry-run）
-                <span className="block text-sm text-ink-faint">只输出计划与预检报告，不落盘不重启——第一次务必先演练</span>
+                {t("execute.dryRun")}
+                <span className="block text-sm text-ink-faint">{t("execute.dryRunHint")}</span>
               </span>
             </label>
             <label className="flex cursor-pointer items-center gap-3">
@@ -235,8 +223,8 @@ export default function ExecuteStep({
                 className="h-4 w-4 accent-[var(--ha-accent)]"
               />
               <span>
-                健康判定失败时自动回滚
-                <span className="block text-sm text-ink-faint">默认开启；关闭后失败只记录不回退</span>
+                {t("execute.autoRollback")}
+                <span className="block text-sm text-ink-faint">{t("execute.autoRollbackHint")}</span>
               </span>
             </label>
           </div>
@@ -247,12 +235,12 @@ export default function ExecuteStep({
         <Button variant="primary" onClick={() => void trigger()} disabled={busy || running || (path !== "container" && deployable.length === 0)}>
           {busy || running ? <Spinner size={16} /> : null}
           {running
-            ? "运行中…"
+            ? t("execute.buttonRunning")
             : path === "container"
-              ? "一键触发容器栈"
+              ? t("execute.triggerContainer")
               : dryRun
-                ? "开始演练"
-                : "开始部署"}
+                ? t("execute.startDryRun")
+                : t("execute.startDeploy")}
         </Button>
       </section>
 
@@ -260,7 +248,9 @@ export default function ExecuteStep({
         <Banner tone="danger">
           <div>
             <div className="font-semibold">
-              触发被拒绝{error.upstream ? `（上游 HTTP ${error.upstream}）` : ""}
+              {error.upstream
+                ? t("execute.rejectedWithUpstream", { status: error.upstream })
+                : t("execute.rejected")}
             </div>
             <div className="mt-1">{error.message}</div>
             {error.data?.errors && error.data.errors.length > 0 ? (
@@ -291,12 +281,12 @@ export default function ExecuteStep({
             <span className="font-mono text-ink">{run.id}</span>
             {run.state === "running" ? (
               <Badge tone="accent">
-                <Spinner size={12} /> 运行中
+                <Spinner size={12} /> {t("execute.badgeRunning")}
               </Badge>
             ) : run.state === "done" ? (
-              <Badge tone="ok">完成</Badge>
+              <Badge tone="ok">{t("execute.badgeDone")}</Badge>
             ) : (
-              <Badge tone="danger">失败</Badge>
+              <Badge tone="danger">{t("execute.badgeFailed")}</Badge>
             )}
             {run.options.dry_run ? <Badge tone="info">dry-run</Badge> : null}
           </div>
@@ -312,7 +302,9 @@ export default function ExecuteStep({
               <Inset key={name} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono font-semibold text-ink">{name}</span>
-                  <Badge tone={outcomeTone(result.outcome)}>{OUTCOME_LABELS[result.outcome] ?? result.outcome}</Badge>
+                  <Badge tone={outcomeTone(result.outcome)}>
+                    {t(`execute.outcome.${result.outcome}`, { defaultValue: result.outcome })}
+                  </Badge>
                   {result.active_version ? (
                     <span className="font-mono text-sm text-ink-faint">
                       {result.declared_version} → {result.active_version}
@@ -336,7 +328,7 @@ export default function ExecuteStep({
               </Inset>
             ))}
             {orderedResults.length === 0 && running ? (
-              <div className="text-sm text-ink-faint">运行刚启动，尚无逐项结果…</div>
+              <div className="text-sm text-ink-faint">{t("execute.noResultsYet")}</div>
             ) : null}
           </div>
         </Panel>

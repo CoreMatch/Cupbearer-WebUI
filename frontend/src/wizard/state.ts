@@ -14,6 +14,7 @@
 //   「服务选择必须排在任何会改动的步骤之前」「裸金属部署的第三步是凭据，
 //   在主管器与服务选择之后」（规格 §Entry and navigation）。
 
+import i18n from "../i18n";
 import type { FieldEdits, HostingOwner, ImportSource } from "../api";
 
 export type DeployPath = "baremetal" | "container";
@@ -55,60 +56,15 @@ export const STEP_ORDER: StepId[] = [
   "receipt",
 ];
 
-export const STEP_META: Record<StepId, { title: string; why: string }> = {
-  path: {
-    title: "选择部署路径",
-    why: "裸金属与容器是两条互斥的链路：裸金属由 Cupbearer 切换版本目录，再通过 Tinyvisor 或宝塔守卫重启；容器由 compose 模板承载，Cupbearer 只做一键触发。配置渲染、基础设施连接形态、执行入口都随路径不同，所以必须先选定、且一次部署只走一条。",
-  },
-  channel: {
-    title: "发布通道",
-    why: "走 Grail 取件的裸金属项目共用一个全局发布通道（release / candidate / ci）。开荒时必须显式选择：选「默认」即不覆盖，各项目沿用自家清单声明的渠道；选显式渠道则一次作用于全部项目（下次部署生效，绝不回写任何项目清单）。注意：Docker/容器路径不使用 Grail 渠道（产物走镜像），容器链路下通道锁定为 Release，candidate/ci 不可选。",
-  },
-  selfcheck: {
-    title: "环境与依赖自检",
-    why: "部署需要 Cupbearer 编排已启用、清单可装载、基础设施就绪。这一步把问题一次查全，避免走到后面才逐个踩雷。",
-  },
-  supervisor: {
-    title: "主管器",
-    why: "裸金属的主管器只管被托管的进程（静态产物与外部依赖各走自己的生命周期）。Tinyvisor 缺失时安装固定版本并保证 tmux 依赖与开机自启；宝塔面板要先拿到插件并通过自检，空面板也要能继续。先定主管器，后面的服务选择才知道按什么注册进程。",
-  },
-  services: {
-    title: "服务选择",
-    why: "服务选择必须排在任何会改动的步骤之前：从所选版本的清单解析必需依赖闭包，列出 MySQL / Redis 等外部依赖的连接或供应要求。Armorial Core 与 Armorial WebUI 在新部署和整实例恢复中锁定并说明锁定原因；WebUI SDK 能力未知的服务必须在应用前解决——浏览器端绝不从名称推断。",
-  },
-  bootstrap: {
-    title: "密钥与初始化",
-    why: "平台的全部密钥、数据库、签名密钥与配置渲染由后端幂等生成/推导（Cupbearer bootstrap 层）。这一步之后才有可供服务启动的配置与基础设施；重复运行只补齐缺失项，绝不覆盖已有值。开荒流程里它是第三步——在主管器与服务选择之后。",
-  },
-  network: {
-    title: "网络与托管",
-    why: "每个服务与命名监听器一行：监听端口、绑定地址、可选公开主机名与托管归属；静态站有公开地址与文档根，只在托管方式需要时才另占端口。重复监听器、冲突主机名与被占端口必须当场拒绝。托管按站点决定，与进程主管器相互独立。",
-  },
-  source: {
-    title: "产物来源",
-    why: "部署 = 把产物放到目标机器上。每个项目在清单里声明产物来源（local_path / ci_release / grail；容器路径为镜像引用）。来源的前置条件不满足时，部署会在预检/执行阶段失败，所以先在这里核对。",
-  },
-  preflight: {
-    title: "预检",
-    why: "Cupbearer 在运行开局前把能查的问题一次查全（目录/软链可写、端口占用、所需守护进程的可达性、产物在场、磁盘空间、依赖可达）。阻断项会直接拒绝运行——先看到它们，比点了执行再失败省事。",
-  },
-  review: {
-    title: "审查并应用",
-    why: "把将要写入的变更摊开给操作员看：生效值与来源、变更文件、受影响消费方、需要 reload/restart 的组件、凭据轮换的影响面。预览只是数据——不启动服务、不写数据库、不生成凭据；应用前重新校验输入，源配置一变预览就失效。改动更早的选择会连带作废依赖它的预览。",
-  },
-  execute: {
-    title: "执行",
-    why: "真正触发部署：裸金属按项目逐个 产物落盘→版本切换→重启→健康判定；容器路径一键拉起整个栈。建议先演练（dry-run）看一遍计划。",
-  },
-  health: {
-    title: "健康确认",
-    why: "部署完成的标志不是'命令返回了'，而是声明版本=活跃版本、进程活着、健康探测通过。这一步给出终局核对，失败的项目会在这里显形。",
-  },
-  receipt: {
-    title: "完成回执",
-    why: "回执记录这次操作的确切结果：选中的版本、数据校验、SDK 构建修订号、公开地址与托管归属。外部托管下要区分“文件就绪待交接”和“主页已验证”；给出的是 Armorial 主页，绝不是 CB 登录页或 SDK Handler 控制端点。次要去处是「开荒后设置」。",
-  },
-};
+// 步骤标题与「为什么需要这一步」文案存放在 wizard 命名空间
+// （steps.<id>.title / steps.<id>.why）。这里按调用即时取词而不是在模块
+// 加载时固化，切换语言后组件重渲染就能拿到新词条。
+export function stepMeta(id: StepId): { title: string; why: string } {
+  return {
+    title: i18n.t(`wizard:steps.${id}.title`),
+    why: i18n.t(`wizard:steps.${id}.why`),
+  };
+}
 
 // 既有应用账号/库冲突的处置（契约 1.6.0：database.policy）。
 // 默认 skip：最保守——不动任何既有对象；无冲突时该值不生效（照常创建）。

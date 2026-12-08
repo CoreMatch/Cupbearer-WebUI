@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import {
   Badge,
   Banner,
@@ -37,48 +38,11 @@ export type BootstrapInputsState = WizardState["bootstrapInputs"];
 
 // 三种处置的展示定义。默认 skip：最保守——不动任何既有对象；
 // 探测不到冲突时该选择不生效（照常创建），所以默认它不会挡住首次初始化。
-const DB_POLICIES: {
-  id: DbPolicy;
-  name: string;
-  summary: string;
-  destructive: boolean;
-}[] = [
-  {
-    id: "skip",
-    name: "跳过（保留现状）",
-    summary:
-      "不建库、不改账号，databases 步整体不动，只补其余步骤。最保守：不动任何既有对象；探测不到冲突时此选择不生效（照常创建）。",
-    destructive: false,
-  },
-  {
-    id: "reuse",
-    name: "沿用（不改口令）",
-    summary:
-      "保留既有账号的口令，你需要提供它的当前口令；验证通过后收编进本次状态继续。不改任何既有对象，但要求你确实掌握现口令。",
-    destructive: false,
-  },
-  {
-    id: "takeover",
-    name: "接管（改口令）",
-    summary:
-      "把既有账号的口令改为本次生成的凭据再继续。破坏性最大：依赖该账号既有口令的其他系统会失联，只在确认可以统一改口令时选。",
-    destructive: true,
-  },
-];
+// 词条在 bootstrap.policy.<id>.name / .summary；破坏性标记是数据，留在代码里。
+const DB_POLICY_IDS: DbPolicy[] = ["skip", "reuse", "takeover"];
+const DESTRUCTIVE_POLICIES: DbPolicy[] = ["takeover"];
 
-type PublicUrlField = {
-  key: string;
-  label: string;
-  // 属于哪个服务 / 什么场景用到 / 本地演练怎么填（向导里逐项展示）。
-  service: string;
-  usage: string;
-  localHint: string;
-  // 本机默认值：回环 + 该服务在配置模板里的默认端口。空字段会被预填成它；
-  // 人改过/已持久化的值绝不覆盖（另有一键"恢复默认"显式重置）。
-  // 留空 = 本机无此默认（显示占位提示，不拿假地址充数）。
-  defaultUrl: string;
-  placeholder: string;
-};
+type PublicUrlKey = "hrpauth" | "frontend" | "ygg" | "haskinproxy" | "winnerproxy" | "webui";
 
 // 六个对外地址的本机默认值，一律 = 回环 + 配置模板默认端口，不编造数字。
 // 端口的单一事实源（改动须同步这里与 knowledge/0008 的记载）：
@@ -87,61 +51,14 @@ type PublicUrlField = {
 //   WINNERPROXY_PORT=2777、CUPBEARER_WEBUI_PORT=2771、WEBUI_PORT=8080；
 //   与 Cupbearer/deploy/.env.example、deploy/docker-compose.yml 的默认一致。
 // 生产部署把这些换成真实域名（可带反向代理路径，如 YGG 挂在 /yggdrasil-api）。
-const PUBLIC_URL_FIELDS: PublicUrlField[] = [
-  {
-    key: "hrpauth",
-    label: "Armorial 对外地址",
-    service: "Armorial（账号 / 认证服务）",
-    usage: "OAuth issuer 与令牌签发、各服务经此校验身份",
-    localHint: "本机直连 2778 端口",
-    defaultUrl: "http://127.0.0.1:2778",
-    placeholder: "生产填真实域名，如 https://armorial.example.com",
-  },
-  {
-    key: "frontend",
-    label: "账号门户前端地址",
-    service: "账号门户前端（WebUI，可选）",
-    usage: "玩家/用户访问的账号页；OAuth 登录回调落在这里（/oauth/callback）",
-    localHint: "本机 WebUI 默认 8080（compose 以 --profile webui 启用）",
-    defaultUrl: "http://127.0.0.1:8080",
-    placeholder: "生产填真实域名，如 https://auth.example.com",
-  },
-  {
-    key: "ygg",
-    label: "Yggdrasil-API 对外地址",
-    service: "Yggdrasil-API（YGG，会话 / 中继 API）",
-    usage: "客户端 / SDK 访问的会话与中继接口",
-    localHint: "本机直连 2770 端口（生产经反代挂域名路径时形如 /yggdrasil-api）",
-    defaultUrl: "http://127.0.0.1:2770",
-    placeholder: "生产填真实域名，如 https://armorial.example.com/yggdrasil-api",
-  },
-  {
-    key: "haskinproxy",
-    label: "HASkinProxy 对外地址",
-    service: "HASkinProxy（皮肤代理）",
-    usage: "皮肤 / 材质资源的对外代理入口",
-    localHint: "本机直连 2702 端口",
-    defaultUrl: "http://127.0.0.1:2702",
-    placeholder: "生产填真实域名，如 https://skin-proxy.example.com",
-  },
-  {
-    key: "winnerproxy",
-    label: "WinnerProxy 对外地址",
-    service: "WinnerProxy（胜出 / 结果代理）",
-    usage: "对外结果与胜出回调代理",
-    localHint: "本机直连 2777 端口",
-    defaultUrl: "http://127.0.0.1:2777",
-    placeholder: "生产填真实域名，如 https://winner-proxy.example.com",
-  },
-  {
-    key: "webui",
-    label: "运维面板对外地址",
-    service: "Cupbearer-WebUI（本运维面板）",
-    usage: "面板自身的对外访问地址（public_base_url）",
-    localHint: "模板默认 2771（裸金属生产实测端口，18081 系历史笔误已废）；演练环境按其实际端口填",
-    defaultUrl: "http://127.0.0.1:2771",
-    placeholder: "生产填真实域名，如 https://maintenance.example.com",
-  },
+// 标签、用途、演练提示与占位符走 publicUrl.<key>.* 词条。
+const PUBLIC_URL_FIELDS: { key: PublicUrlKey; defaultUrl: string }[] = [
+  { key: "hrpauth", defaultUrl: "http://127.0.0.1:2778" },
+  { key: "frontend", defaultUrl: "http://127.0.0.1:8080" },
+  { key: "ygg", defaultUrl: "http://127.0.0.1:2770" },
+  { key: "haskinproxy", defaultUrl: "http://127.0.0.1:2702" },
+  { key: "winnerproxy", defaultUrl: "http://127.0.0.1:2777" },
+  { key: "webui", defaultUrl: "http://127.0.0.1:2771" },
 ];
 
 // 判定一个对外地址的形态：空 / 非法 / 本机回环（演练）/ 公网域名。
@@ -162,28 +79,37 @@ function classifyUrl(value: string): "empty" | "invalid" | "local" | "public" {
   }
 }
 
-// 凭据预填（契约 1.7.0）：后端只回显"本工具生成且可追溯、并对目标验证
-// 通过"的明文（每次回显在上游记审计）。前端纪律：只填空字段，人改过的
-// 值绝不覆盖；来源徽标只在当前值 == 预填值时显示（改过即消失）。
-const SOURCE_LABELS: Record<string, string> = {
-  managed_container_env: "受管容器 env",
-  bootstrap_state: "本实例状态",
-  env_file: "本实例 .env",
-  historical: "历史实例产物",
-  none: "无",
-};
+// 后端分项校验错误（数据，原文渲染）：有则逐字段展示，无则回落整条错误。
+function extractFieldErrors(err: unknown): { field: string; message: string }[] {
+  if (err instanceof ApiError) {
+    return err.failure.data?.field_errors ?? [];
+  }
+  return [];
+}
+
+// 后端来源枚举（snake_case）→ 词条名（lowerCamel）。
+function sourceKey(source: string): string {
+  return source.replace(/_([a-z0-9])/g, (_, char: string) => char.toUpperCase());
+}
 
 // 单个口令字段的预填附注：有预填且值未被改动 → 来源徽标；无可追溯来源
 // 且字段为空 → 情境化提示（受管但不可读 / 外部实例），不留纯空格子。
 function CredentialHintNote({ hint, currentValue }: { hint?: CredentialHint; currentValue: string }) {
+  const { t } = useTranslation("wizard");
   if (!hint) return null;
   if (hint.found && hint.value && currentValue === hint.value) {
     return (
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-        <Badge tone="ok">已自动预填 · 对目标验证通过</Badge>
+        <Badge tone="ok">{t("bootstrap.prefilledBadge")}</Badge>
         <span className="text-ink-faint">
-          来源：{SOURCE_LABELS[hint.source] ?? hint.source}
-          {hint.provenance ? ` — ${hint.provenance}` : ""}
+          {hint.provenance
+            ? t("bootstrap.sourceWithProvenance", {
+                source: t(`bootstrap.source.${sourceKey(hint.source)}`, { defaultValue: hint.source }),
+                provenance: hint.provenance,
+              })
+            : t("bootstrap.sourceLine", {
+                source: t(`bootstrap.source.${sourceKey(hint.source)}`, { defaultValue: hint.source }),
+              })}
         </span>
       </div>
     );
@@ -251,15 +177,17 @@ function InfraCard({
   onLaunch: () => void;
   hint?: CredentialHint;
 }) {
+  const { t } = useTranslation("wizard");
   const name = inst.kind === "mysql" ? "MySQL" : "Redis";
   const modeBadge =
     inst.mode === "container" ? (
-      <Badge tone="ok">受管容器</Badge>
+      <Badge tone="ok">{t("bootstrap.infraManaged")}</Badge>
     ) : inst.mode === "external" ? (
-      <Badge tone="info">接管复用</Badge>
+      <Badge tone="info">{t("bootstrap.infraReused")}</Badge>
     ) : (
-      <Badge tone="warn">未检测到</Badge>
+      <Badge tone="warn">{t("bootstrap.infraAbsent")}</Badge>
     );
+  const sourceLabel = t(`bootstrap.source.${sourceKey(hint?.source ?? "")}`, { defaultValue: hint?.source ?? "" });
   return (
     <Panel className="flex-1 min-w-[320px] p-5">
       <div className="flex items-center justify-between gap-3">
@@ -268,15 +196,16 @@ function InfraCard({
           {modeBadge}
           {inst.mode !== "absent" ? (
             inst.healthy ? (
-              <Badge tone="ok">健康</Badge>
+              <Badge tone="ok">{t("bootstrap.infraHealthy")}</Badge>
             ) : (
-              <Badge tone="warn">未确认健康</Badge>
+              <Badge tone="warn">{t("bootstrap.infraUnconfirmed")}</Badge>
             )
           ) : null}
         </div>
         {inst.mode === "absent" ? (
           <Button size="sm" variant="primary" onClick={onLaunch} disabled={busy}>
-            {busy ? <Spinner size={14} /> : null}一键拉起
+            {busy ? <Spinner size={14} /> : null}
+            {t("bootstrap.infraLaunch")}
           </Button>
         ) : null}
       </div>
@@ -284,25 +213,36 @@ function InfraCard({
         {inst.mode !== "absent" ? (
           <>
             <div>
-              裸金属链路连：<code className="text-ink">{inst.baremetal_address}</code>
+              <Trans
+                ns="wizard"
+                i18nKey="bootstrap.infraBaremetalLink"
+                values={{ address: inst.baremetal_address }}
+                components={{ code: <code className="text-ink" /> }}
+              />
             </div>
             <div>
-              容器链路连：<code className="text-ink">{inst.compose_address}</code>
+              <Trans
+                ns="wizard"
+                i18nKey="bootstrap.infraComposeLink"
+                values={{ address: inst.compose_address }}
+                components={{ code: <code className="text-ink" /> }}
+              />
             </div>
-            {inst.image ? <div>镜像：{inst.image}</div> : null}
-            {inst.data_volume ? <div>数据卷：{inst.data_volume}（容器删了数据不丢）</div> : null}
+            {inst.image ? <div>{t("bootstrap.infraImage", { image: inst.image })}</div> : null}
+            {inst.data_volume ? <div>{t("bootstrap.infraVolume", { volume: inst.data_volume })}</div> : null}
           </>
         ) : (
-          <div>尚未可用。点"一键拉起"自动生成凭据、拉起容器并等待真正可用；所选部署路径按对应形态连接。</div>
+          <div>{t("bootstrap.infraMissing")}</div>
         )}
         {inst.detail ? <div className="text-ink-faint">{inst.detail}</div> : null}
         {hint ? (
           hint.found && hint.value ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="ok">凭据已识别 · 验证通过</Badge>
+              <Badge tone="ok">{t("bootstrap.infraCredentialFound")}</Badge>
               <span>
-                来源：{SOURCE_LABELS[hint.source] ?? hint.source}
-                {hint.provenance ? ` — ${hint.provenance}` : ""}
+                {hint.provenance
+                  ? t("bootstrap.sourceWithProvenance", { source: sourceLabel, provenance: hint.provenance })
+                  : t("bootstrap.sourceLine", { source: sourceLabel })}
               </span>
             </div>
           ) : (
@@ -325,12 +265,14 @@ export default function BootstrapStep({
   onInputsChange: (next: BootstrapInputsState) => void;
   onDone: (done: boolean) => void;
 }) {
+  const { t } = useTranslation("wizard");
   const [status, setStatus] = useState<BootstrapStatus | null>(null);
   const [infra, setInfra] = useState<BootstrapInfra | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [urlErrors, setUrlErrors] = useState<Record<string, string>>({});
-  const [policyError, setPolicyError] = useState("");
+  // 校验只存"错在哪一类"，渲染时再取词，切语言不会留下旧语言的提示。
+  const [urlErrors, setUrlErrors] = useState<Record<string, "required" | "invalid">>({});
+  const [policyError, setPolicyError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ field: string; message: string }[]>([]);
   const [plan, setPlan] = useState<BootstrapPlan | null>(null);
   const [run, setRun] = useState<BootstrapRun | null>(null);
@@ -490,34 +432,17 @@ export default function BootstrapStep({
   }
 
   function validateLocally(): boolean {
-    const errs: Record<string, string> = {};
+    const errs: Record<string, "required" | "invalid"> = {};
     for (const f of PUBLIC_URL_FIELDS) {
       // 回环 + 端口（本地演练）与公网域名都合法，分支不同；只拦空值与非法格式。
-      switch (classifyUrl(inputs.urls[f.key] ?? "")) {
-        case "empty":
-          errs[f.key] = "必填：客户端/玩家要访问这个对外地址，空着服务起不来（本地演练可用已预填的回环地址）";
-          break;
-        case "invalid":
-          errs[f.key] = "需要带协议的完整 URL；本机演练形如 http://127.0.0.1:2778，生产形如 https://armorial.example.com";
-          break;
-        default:
-          break; // local / public 均合法
-      }
+      const kind = classifyUrl(inputs.urls[f.key] ?? "");
+      if (kind === "empty") errs[f.key] = "required";
+      else if (kind === "invalid") errs[f.key] = "invalid";
     }
     setUrlErrors(errs);
-    setPolicyError(
-      inputs.dbPolicy === "reuse" && !inputs.existingPassword.trim()
-        ? "选择沿用（reuse）时必须提供既有账号的当前口令"
-        : ""
-    );
-    return Object.keys(errs).length === 0 && !(inputs.dbPolicy === "reuse" && !inputs.existingPassword.trim());
-  }
-
-  function extractFieldErrors(err: unknown): { field: string; message: string }[] {
-    if (err instanceof ApiError) {
-      return err.failure.data?.field_errors ?? [];
-    }
-    return [];
+    const reuseNeedsPassword = inputs.dbPolicy === "reuse" && !inputs.existingPassword.trim();
+    setPolicyError(reuseNeedsPassword);
+    return Object.keys(errs).length === 0 && !reuseNeedsPassword;
   }
 
   async function doPlan() {
@@ -607,32 +532,34 @@ export default function BootstrapStep({
   const running = run?.state === "running";
   const secretEntries = useMemo(() => Object.entries(status?.secrets ?? {}), [status]);
   const configFiles = status?.defaults?.config_files ?? {};
+  const policyName = (id: DbPolicy) => t(`bootstrap.policy.${id}.name`);
+  const currentPolicyName = inputs.dbPolicy ? policyName(inputs.dbPolicy) : t("bootstrap.policyNone");
+  const appUserHint = hintByTarget.app_user;
 
   return (
     <div className="space-y-6">
       {loadError ? (
         <Banner tone="danger">
           <div>
-            <div className="font-semibold">无法读取初始化状态</div>
+            <div className="font-semibold">{t("bootstrap.loadFailed")}</div>
             <div className="mt-1">{loadError}</div>
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadAll()}>
-            重试
+            {t("shared.retry")}
           </Button>
         </Banner>
       ) : null}
 
       {status && !status.deploy_token_configured ? (
-        <Banner tone="warn">
-          Cupbearer 尚未配置部署凭据（deploy token）：预览可用，但一键执行会被后端拒绝（fail-closed）。
-        </Banner>
+        <Banner tone="warn">{t("bootstrap.noTokenBanner")}</Banner>
       ) : null}
 
       <section>
-        <h3 className="mb-2 text-lg font-semibold text-ink">基础设施（MySQL / Redis）</h3>
+        <h3 className="mb-2 text-lg font-semibold text-ink">{t("bootstrap.infraTitle")}</h3>
         <p className="mb-3 text-sm text-ink-muted">
-          当前路径为{path === "container" ? "容器" : "裸金属"}
-          ：基础设施按所选路径的连接形态使用。已存在就接管复用，不会重复起；缺失时一键拉起并等待真正可用。
+          {t("bootstrap.infraIntro", {
+            path: t(path === "container" ? "deployPath.container" : "deployPath.baremetal"),
+          })}
         </p>
         {infra ? (
           <div className="flex flex-wrap gap-4">
@@ -656,41 +583,48 @@ export default function BootstrapStep({
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold text-ink">既有数据库的处置</h3>
+          <h3 className="text-lg font-semibold text-ink">{t("bootstrap.dbTitle")}</h3>
           <Button variant="outline" size="sm" onClick={() => void refreshHints()} disabled={hintsBusy}>
-            {hintsBusy ? <Spinner size={14} /> : null}重新探测凭据预填
+            {hintsBusy ? <Spinner size={14} /> : null}
+            {t("bootstrap.reprobe")}
           </Button>
         </div>
-        <p className="mb-3 text-sm text-ink-muted">
-          初始化前会先探测目标库与应用账号是否已存在、本次凭据能否验证。只有当"应用账号已存在且口令不一致"
-          （例如在这台机器上重新初始化、上次初始化中断后重来）时，下面的选择才生效；探测不到冲突时一律照常创建，
-          选什么都不破坏。冲突已探测到而未做选择时，运行会明确失败、不改动任何数据库对象。
-        </p>
-        {hintByTarget.app_user?.found ? (
+        <p className="mb-3 text-sm text-ink-muted">{t("bootstrap.dbIntro")}</p>
+        {appUserHint?.found ? (
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            <Badge tone="ok">凭据预填可用</Badge>
+            <Badge tone="ok">{t("bootstrap.prefillReady")}</Badge>
             <span className="text-ink-muted">
-              已找到既有账号 {hintByTarget.app_user.account} 的可追溯凭据（来源：
-              {SOURCE_LABELS[hintByTarget.app_user.source] ?? hintByTarget.app_user.source}
-              {hintByTarget.app_user.provenance ? ` — ${hintByTarget.app_user.provenance}` : ""}
-              ），并对目标验证通过；选择"沿用"时自动填入。
+              {appUserHint.provenance
+                ? t("bootstrap.prefillFoundWithProvenance", {
+                    account: appUserHint.account ?? "",
+                    source: t(`bootstrap.source.${sourceKey(appUserHint.source)}`, {
+                      defaultValue: appUserHint.source,
+                    }),
+                    provenance: appUserHint.provenance,
+                  })
+                : t("bootstrap.prefillFound", {
+                    account: appUserHint.account ?? "",
+                    source: t(`bootstrap.source.${sourceKey(appUserHint.source)}`, {
+                      defaultValue: appUserHint.source,
+                    }),
+                  })}
             </span>
           </p>
-        ) : hintByTarget.app_user && !hintByTarget.app_user.found ? (
-          <p className="mb-3 text-sm text-ink-faint">{hintByTarget.app_user.detail}</p>
+        ) : appUserHint && !appUserHint.found ? (
+          <p className="mb-3 text-sm text-ink-faint">{appUserHint.detail}</p>
         ) : null}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {DB_POLICIES.map((option) => {
-            const selected = inputs.dbPolicy === option.id;
+          {DB_POLICY_IDS.map((id) => {
+            const selected = inputs.dbPolicy === id;
             return (
               <Panel
-                key={option.id}
+                key={id}
                 className={`cursor-pointer p-5 transition-colors ${selected ? "border-accent" : "hover:bg-raised"}`}
-                onClick={() => onInputsChange({ ...inputs, dbPolicy: option.id })}
+                onClick={() => onInputsChange({ ...inputs, dbPolicy: id })}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    onInputsChange({ ...inputs, dbPolicy: option.id });
+                    onInputsChange({ ...inputs, dbPolicy: id });
                   }
                 }}
                 role="radio"
@@ -701,66 +635,66 @@ export default function BootstrapStep({
                   <span
                     className={`inline-block h-4 w-4 rounded-full border ${selected ? "border-accent bg-accent" : "border-edge-strong"}`}
                   />
-                  <span className="font-semibold text-ink">{option.name}</span>
-                  {selected ? <Badge tone="accent">已选择</Badge> : null}
-                  {option.destructive ? <Badge tone="danger">破坏性</Badge> : null}
+                  <span className="font-semibold text-ink">{policyName(id)}</span>
+                  {selected ? <Badge tone="accent">{t("shared.selected")}</Badge> : null}
+                  {DESTRUCTIVE_POLICIES.includes(id) ? (
+                    <Badge tone="danger">{t("shared.destructive")}</Badge>
+                  ) : null}
                 </div>
-                <p className="text-sm leading-relaxed text-ink-muted">{option.summary}</p>
+                <p className="text-sm leading-relaxed text-ink-muted">{t(`bootstrap.policy.${id}.summary`)}</p>
               </Panel>
             );
           })}
         </div>
-        <p className="mt-2 text-sm text-ink-faint">
-          默认预选"跳过"的理由：它是唯一不动任何既有对象的选择；首次初始化（无冲突）时它不生效、照常建库，
-          所以不会挡住新人，也不会替人做破坏性决定。
-        </p>
+        <p className="mt-2 text-sm text-ink-faint">{t("bootstrap.skipRationale")}</p>
         {inputs.dbPolicy === "reuse" ? (
           <div className="mt-3 max-w-xl">
-            <Field label="既有账号的当前口令（沿用必填；先验证、后收编进状态，绝不回显）">
+            <Field label={t("bootstrap.existingPwdLabel")}>
               <Input
                 type="password"
                 value={inputs.existingPassword}
                 onChange={(e) => onInputsChange({ ...inputs, existingPassword: e.target.value })}
-                placeholder="既有应用账号的当前口令"
+                placeholder={t("bootstrap.existingPwdPlaceholder")}
               />
               <CredentialHintNote hint={hintByTarget.app_user} currentValue={inputs.existingPassword} />
             </Field>
           </div>
         ) : null}
-        {policyError ? <div className="mt-2 text-sm text-danger">{policyError}</div> : null}
+        {policyError ? <div className="mt-2 text-sm text-danger">{t("bootstrap.reuseNeedsPassword")}</div> : null}
       </section>
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-semibold text-ink">对外地址（只有你知道）</h3>
+          <h3 className="text-lg font-semibold text-ink">{t("bootstrap.urlsTitle")}</h3>
           <Button variant="outline" size="sm" onClick={restoreDefaultUrls}>
-            恢复默认（回环 + 模板端口）
+            {t("bootstrap.restoreDefaults")}
           </Button>
         </div>
-        <p className="mb-3 text-sm text-ink-muted">
-          其余一切（全部密钥、库与账号、内部地址、签名密钥）都由后端自动生成/推导，无需填写。
-          下面六项已预填本机默认值——回环 + 各服务在配置模板里的默认端口（来源：Cupbearer
-          deploy/.env.example 与渲染模板，见向导说明）；生产部署请改成真实域名。
-          预填只补空字段，你改过的值不会被覆盖；回环 + 端口是合法的本地演练形态。
-        </p>
+        <p className="mb-3 text-sm text-ink-muted">{t("bootstrap.urlsIntro")}</p>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {PUBLIC_URL_FIELDS.map((f) => {
             const kind = classifyUrl(inputs.urls[f.key] ?? "");
             return (
-              <Field key={f.key} label={f.label}>
+              <Field key={f.key} label={t(`publicUrl.${f.key}.label`)}>
                 <Input
                   value={inputs.urls[f.key] ?? ""}
-                  placeholder={f.defaultUrl ? f.placeholder : "本机无此默认——不适用可留空，生产按实填写"}
+                  placeholder={f.defaultUrl ? t(`publicUrl.${f.key}.placeholder`) : t("bootstrap.noLocalDefault")}
                   onChange={(e) => onInputsChange({ ...inputs, urls: { ...inputs.urls, [f.key]: e.target.value } })}
                 />
                 <div className="mt-1 text-xs text-ink-faint">
-                  {f.service} · {f.usage}
+                  {t(`publicUrl.${f.key}.service`)} · {t(`publicUrl.${f.key}.usage`)}
                 </div>
-                <div className="text-xs text-ink-faint">本地演练：{f.localHint}</div>
+                <div className="text-xs text-ink-faint">
+                  {t("bootstrap.localDrillPrefix", { hint: t(`publicUrl.${f.key}.localHint`) })}
+                </div>
                 {!urlErrors[f.key] && kind === "local" ? (
-                  <div className="mt-1 text-xs text-ink-muted">本地演练地址（回环），生产请换真实域名</div>
+                  <div className="mt-1 text-xs text-ink-muted">{t("bootstrap.localOnlyNote")}</div>
                 ) : null}
-                {urlErrors[f.key] ? <div className="mt-1 text-sm text-danger">{urlErrors[f.key]}</div> : null}
+                {urlErrors[f.key] ? (
+                  <div className="mt-1 text-sm text-danger">
+                    {urlErrors[f.key] === "required" ? t("bootstrap.urlRequired") : t("bootstrap.urlInvalid")}
+                  </div>
+                ) : null}
               </Field>
             );
           })}
@@ -768,61 +702,61 @@ export default function BootstrapStep({
 
         <Collapsible className="mt-4">
           <CollapsibleTrigger className="text-sm text-ink-muted hover:text-ink">
-            高级（接管外部 MySQL / 覆盖默认值，通常不用填）
+            {t("bootstrap.advanced")}
           </CollapsibleTrigger>
           <CollapsibleContent>
             <Inset className="mt-2 space-y-3 px-4 py-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Field label="MySQL 管理口地址（接管外部实例时填；留空 = 127.0.0.1）">
+                <Field label={t("bootstrap.adminHostLabel")}>
                   <Input
                     value={inputs.adminHost}
                     onChange={(e) => onInputsChange({ ...inputs, adminHost: e.target.value })}
                     placeholder="127.0.0.1"
                   />
                 </Field>
-                <Field label="MySQL 管理口端口（留空 = 3306）">
+                <Field label={t("bootstrap.adminPortLabel")}>
                   <Input
                     value={inputs.adminPort}
                     onChange={(e) => onInputsChange({ ...inputs, adminPort: e.target.value })}
                     placeholder="3306"
                   />
                 </Field>
-                <Field label="MySQL 管理账号（留空 = root）">
+                <Field label={t("bootstrap.adminUserLabel")}>
                   <Input
                     value={inputs.adminUser}
                     onChange={(e) => onInputsChange({ ...inputs, adminUser: e.target.value })}
                     placeholder="root"
                   />
                 </Field>
-                <Field label="MySQL 管理口令（接管已有实例时必填；一键拉起则留空自动生成）">
+                <Field label={t("bootstrap.adminPwdLabel")}>
                   <Input
                     type="password"
                     value={inputs.adminPassword}
                     onChange={(e) => onInputsChange({ ...inputs, adminPassword: e.target.value })}
-                    placeholder="留空 = 自动生成并一键拉起"
+                    placeholder={t("bootstrap.adminPwdPlaceholder")}
                   />
                   <CredentialHintNote hint={hintByTarget.mysql_admin} currentValue={inputs.adminPassword} />
                 </Field>
-                <Field label="MySQL 宿主发布端口（探测/拉起用；留空 = 3306）">
+                <Field label={t("bootstrap.mysqlPortLabel")}>
                   <Input
                     value={inputs.mysqlHostPort}
                     onChange={(e) => onInputsChange({ ...inputs, mysqlHostPort: e.target.value })}
                     placeholder="3306"
                   />
                 </Field>
-                <Field label="Redis 宿主发布端口（探测/接管用；留空 = 6379）">
+                <Field label={t("bootstrap.redisPortLabel")}>
                   <Input
                     value={inputs.redisHostPort}
                     onChange={(e) => onInputsChange({ ...inputs, redisHostPort: e.target.value })}
                     placeholder="6379"
                   />
                 </Field>
-                <Field label="Redis 口令（接管外部实例时填；受管容器自动生成；无口令留空）">
+                <Field label={t("bootstrap.redisPwdLabel")}>
                   <Input
                     type="password"
                     value={inputs.redisPassword}
                     onChange={(e) => onInputsChange({ ...inputs, redisPassword: e.target.value })}
-                    placeholder="留空 = 无口令或由受管容器生成"
+                    placeholder={t("bootstrap.redisPwdPlaceholder")}
                   />
                   <CredentialHintNote hint={hintByTarget.redis} currentValue={inputs.redisPassword} />
                 </Field>
@@ -835,16 +769,11 @@ export default function BootstrapStep({
                   className="h-4 w-4 accent-[var(--ha-accent)]"
                 />
                 <span>
-                  探测不到时允许一键拉起受管容器
-                  <span className="block text-sm text-ink-faint">
-                    关闭后只接管已有实例：探测不到 MySQL/Redis 会直接报缺，不会新建容器
-                  </span>
+                  {t("bootstrap.allowLaunch")}
+                  <span className="block text-sm text-ink-faint">{t("bootstrap.allowLaunchHint")}</span>
                 </span>
               </label>
-              <p className="text-sm text-ink-faint">
-                库名、应用账号、客户端 id、内部地址等默认值由后端按生态约定推导；如需覆盖请直接调用
-                Cupbearer 的 /api/v1/deploy/bootstrap/run 提交完整输入。
-              </p>
+              <p className="text-sm text-ink-faint">{t("bootstrap.derivedNote")}</p>
             </Inset>
           </CollapsibleContent>
         </Collapsible>
@@ -852,14 +781,11 @@ export default function BootstrapStep({
 
       {targets.baremetal ? (
         <section>
-          <h3 className="mb-2 text-lg font-semibold text-ink">裸金属配置渲染输出</h3>
-          <p className="mb-3 text-sm text-ink-muted">
-            deploy/config 模板将渲染到下列路径（已存在的文件绝不覆盖）。清单在场时后端已按
-            "安装根+配置文件名"预填；也可以填一个根目录批量补齐空行。
-          </p>
+          <h3 className="mb-2 text-lg font-semibold text-ink">{t("bootstrap.renderTitle")}</h3>
+          <p className="mb-3 text-sm text-ink-muted">{t("bootstrap.renderIntro")}</p>
           <div className="mb-3 flex flex-wrap items-end gap-3">
             <div className="min-w-[320px] flex-1">
-              <Field label="输出根目录（批量填充用，例如 /www/wwwroot）">
+              <Field label={t("bootstrap.rootDirLabel")}>
                 <Input
                   value={inputs.bmRoot}
                   onChange={(e) => onInputsChange({ ...inputs, bmRoot: e.target.value })}
@@ -868,41 +794,46 @@ export default function BootstrapStep({
               </Field>
             </div>
             <Button variant="outline" size="sm" onClick={fillFromRoot} disabled={!inputs.bmRoot.trim()}>
-              填充空行
+              {t("bootstrap.fillEmpty")}
             </Button>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {Object.keys(configFiles)
               .sort()
-              .map((svc) => (
-                <Field key={svc} label={`${svc}（${configFiles[svc] || "config.yaml"}）`}>
-                  <Input
-                    value={inputs.bmOutputs[svc] ?? ""}
-                    onChange={(e) => onInputsChange({ ...inputs, bmOutputs: { ...inputs.bmOutputs, [svc]: e.target.value } })}
-                    placeholder={`例如 /www/wwwroot/${svc}/${configFiles[svc] || "config.yaml"}`}
-                  />
-                </Field>
-              ))}
+              .map((svc) => {
+                const file = configFiles[svc] || "config.yaml";
+                return (
+                  <Field key={svc} label={t("bootstrap.outputLabel", { svc, file })}>
+                    <Input
+                      value={inputs.bmOutputs[svc] ?? ""}
+                      onChange={(e) => onInputsChange({ ...inputs, bmOutputs: { ...inputs.bmOutputs, [svc]: e.target.value } })}
+                      placeholder={t("bootstrap.outputPlaceholder", { svc, file })}
+                    />
+                  </Field>
+                );
+              })}
           </div>
         </section>
       ) : null}
 
       <section className="flex flex-wrap items-center gap-3">
         <Button variant="outline" onClick={() => void doPlan()} disabled={busy !== null}>
-          {busy === "plan" ? <Spinner size={14} /> : null}预览（不落盘）
+          {busy === "plan" ? <Spinner size={14} /> : null}
+          {t("bootstrap.preview")}
         </Button>
         <Button variant="primary" onClick={() => void doRun()} disabled={busy !== null || running}>
           {busy === "run" || running ? <Spinner size={14} /> : null}
-          {running ? "初始化进行中…" : "一键初始化"}
+          {running ? t("bootstrap.running") : t("bootstrap.runNow")}
         </Button>
         {run && run.state !== "running" ? (
           <Button variant="outline" onClick={() => void doRun()}>
-            重跑（从断点继续）
+            {t("bootstrap.rerun")}
           </Button>
         ) : null}
         <span className="text-sm text-ink-faint">
-          当前处置：{DB_POLICIES.find((p) => p.id === inputs.dbPolicy)?.name ?? "未选择"}
-          {inputs.dbPolicy === "reuse" ? "（需提供既有口令）" : ""}
+          {inputs.dbPolicy === "reuse"
+            ? t("bootstrap.currentPolicyReuse", { policy: currentPolicyName })
+            : t("bootstrap.currentPolicy", { policy: currentPolicyName })}
         </span>
       </section>
 
@@ -910,11 +841,16 @@ export default function BootstrapStep({
 
       {fieldErrors.length > 0 ? (
         <Banner tone="danger">
-          <div className="font-semibold">以下必填项缺失或不合法，请修正后重试：</div>
+          <div className="font-semibold">{t("bootstrap.fieldErrorsTitle")}</div>
           <ul className="mt-1 list-disc pl-5">
             {fieldErrors.map((e) => (
               <li key={e.field}>
-                <code>{e.field}</code>：{e.message}
+                <Trans
+                  ns="wizard"
+                  i18nKey="bootstrap.fieldErrorLine"
+                  values={{ field: e.field, message: e.message }}
+                  components={{ code: <code /> }}
+                />
               </li>
             ))}
           </ul>
@@ -923,7 +859,7 @@ export default function BootstrapStep({
 
       {plan ? (
         <section>
-          <h3 className="mb-2 text-lg font-semibold text-ink">预览（dry-run，未落盘）</h3>
+          <h3 className="mb-2 text-lg font-semibold text-ink">{t("bootstrap.planTitle")}</h3>
           <Panel className="p-5">
             <div className="space-y-2">
               {plan.items.map((item, i) => (
@@ -942,13 +878,13 @@ export default function BootstrapStep({
       {run ? (
         <section>
           <h3 className="mb-2 text-lg font-semibold text-ink">
-            初始化运行 {run.id}{" "}
+            {t("bootstrap.runTitle", { id: run.id })}{" "}
             {run.state === "running" ? (
-              <Badge tone="info">进行中</Badge>
+              <Badge tone="info">{t("bootstrap.runStateRunning")}</Badge>
             ) : run.state === "done" ? (
-              <Badge tone="ok">完成</Badge>
+              <Badge tone="ok">{t("bootstrap.runStateDone")}</Badge>
             ) : (
-              <Badge tone="danger">失败（可重跑续跑）</Badge>
+              <Badge tone="danger">{t("bootstrap.runStateFailed")}</Badge>
             )}
           </h3>
           <Panel className="p-5">
@@ -974,7 +910,7 @@ export default function BootstrapStep({
             ) : null}
             {run.secrets && Object.keys(run.secrets).length > 0 ? (
               <div className="mt-3">
-                <div className="mb-1 text-sm font-semibold text-ink">生成的机密值（仅指纹，绝不回显明文）</div>
+                <div className="mb-1 text-sm font-semibold text-ink">{t("bootstrap.generatedSecrets")}</div>
                 <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
                   {Object.entries(run.secrets).map(([k, v]) => (
                     <div key={k} className="text-xs text-ink-muted">
@@ -990,7 +926,7 @@ export default function BootstrapStep({
 
       {status && secretEntries.length > 0 ? (
         <section>
-          <h3 className="mb-2 text-lg font-semibold text-ink">当前已生成的机密（指纹）</h3>
+          <h3 className="mb-2 text-lg font-semibold text-ink">{t("bootstrap.currentSecrets")}</h3>
           <Panel className="p-5">
             <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
               {secretEntries.map(([k, v]) => (

@@ -1,1 +1,553 @@
-{}
+{
+  "steps": {
+    "path": {
+      "title": "选择部署路径",
+      "why": "裸金属与容器是两条互斥的链路：裸金属由 Cupbearer 切换版本目录，再通过 Tinyvisor 或宝塔守卫重启；容器由 compose 模板承载，Cupbearer 只做一键触发。配置渲染、基础设施连接形态、执行入口都随路径不同，所以必须先选定、且一次部署只走一条。"
+    },
+    "channel": {
+      "title": "发布通道",
+      "why": "走 Grail 取件的裸金属项目共用一个全局发布通道（release / candidate / ci）。开荒时必须显式选择：选「默认」即不覆盖，各项目沿用自家清单声明的渠道；选显式渠道则一次作用于全部项目（下次部署生效，绝不回写任何项目清单）。注意：Docker/容器路径不使用 Grail 渠道（产物走镜像），容器链路下通道锁定为 Release，candidate/ci 不可选。"
+    },
+    "selfcheck": {
+      "title": "环境与依赖自检",
+      "why": "部署需要 Cupbearer 编排已启用、清单可装载、基础设施就绪。这一步把问题一次查全，避免走到后面才逐个踩雷。"
+    },
+    "supervisor": {
+      "title": "主管器",
+      "why": "裸金属的主管器只管被托管的进程（静态产物与外部依赖各走自己的生命周期）。Tinyvisor 缺失时安装固定版本并保证 tmux 依赖与开机自启；宝塔面板要先拿到插件并通过自检，空面板也要能继续。先定主管器，后面的服务选择才知道按什么注册进程。"
+    },
+    "services": {
+      "title": "服务选择",
+      "why": "服务选择必须排在任何会改动的步骤之前：从所选版本的清单解析必需依赖闭包，列出 MySQL / Redis 等外部依赖的连接或供应要求。Armorial Core 与 Armorial WebUI 在新部署和整实例恢复中锁定并说明锁定原因；WebUI SDK 能力未知的服务必须在应用前解决——浏览器端绝不从名称推断。"
+    },
+    "bootstrap": {
+      "title": "密钥与初始化",
+      "why": "平台的全部密钥、数据库、签名密钥与配置渲染由后端幂等生成/推导（Cupbearer bootstrap 层）。这一步之后才有可供服务启动的配置与基础设施；重复运行只补齐缺失项，绝不覆盖已有值。开荒流程里它是第三步——在主管器与服务选择之后。"
+    },
+    "network": {
+      "title": "网络与托管",
+      "why": "每个服务与命名监听器一行：监听端口、绑定地址、可选公开主机名与托管归属；静态站有公开地址与文档根，只在托管方式需要时才另占端口。重复监听器、冲突主机名与被占端口必须当场拒绝。托管按站点决定，与进程主管器相互独立。"
+    },
+    "source": {
+      "title": "产物来源",
+      "why": "部署 = 把产物放到目标机器上。每个项目在清单里声明产物来源（local_path / ci_release / grail；容器路径为镜像引用）。来源的前置条件不满足时，部署会在预检/执行阶段失败，所以先在这里核对。"
+    },
+    "preflight": {
+      "title": "预检",
+      "why": "Cupbearer 在运行开局前把能查的问题一次查全（目录/软链可写、端口占用、所需守护进程的可达性、产物在场、磁盘空间、依赖可达）。阻断项会直接拒绝运行——先看到它们，比点了执行再失败省事。"
+    },
+    "review": {
+      "title": "审查并应用",
+      "why": "把将要写入的变更摊开给操作员看：生效值与来源、变更文件、受影响消费方、需要 reload/restart 的组件、凭据轮换的影响面。预览只是数据——不启动服务、不写数据库、不生成凭据；应用前重新校验输入，源配置一变预览就失效。改动更早的选择会连带作废依赖它的预览。"
+    },
+    "execute": {
+      "title": "执行",
+      "why": "真正触发部署：裸金属按项目逐个 产物落盘→版本切换→重启→健康判定；容器路径一键拉起整个栈。建议先演练（dry-run）看一遍计划。"
+    },
+    "health": {
+      "title": "健康确认",
+      "why": "部署完成的标志不是'命令返回了'，而是声明版本=活跃版本、进程活着、健康探测通过。这一步给出终局核对，失败的项目会在这里显形。"
+    },
+    "receipt": {
+      "title": "完成回执",
+      "why": "回执记录这次操作的确切结果：选中的版本、数据校验、SDK 构建修订号、公开地址与托管归属。外部托管下要区分“文件就绪待交接”和“主页已验证”；给出的是 Armorial 主页，绝不是 CB 登录页或 SDK Handler 控制端点。次要去处是「开荒后设置」。"
+    }
+  },
+  "shell": {
+    "resumed": "已从上次进度恢复（当前步骤：{{title}}）。后端运行记录本来就是断点续跑的；这里恢复的是你填过的输入与所在步骤。",
+    "restart": "重新开始",
+    "skippedTag": "（已跳过）",
+    "whyStep": "为什么需要这一步？",
+    "prev": "← 上一步",
+    "skip": "跳过这一步",
+    "enterServices": "进入服务列表",
+    "finish": "完成开荒，进入服务列表",
+    "next": "下一步 →",
+    "gateHint": "本步尚未达成\"下一步\"条件：达成后按钮亮起；也可以跳过（跳过会留痕，被绕过的问题会在后续步骤再次出现）。",
+    "skippedLabel": "已跳过的步骤："
+  },
+  "postSetup": {
+    "title": "开荒后设置",
+    "back": "返回收据",
+    "loading": "正在读取实例范围的只读总览…",
+    "loadFailed": "开荒后设置总览读取失败：{{error}}"
+  },
+  "shared": {
+    "selected": "已选择",
+    "retry": "重试",
+    "destructive": "破坏性"
+  },
+  "path": {
+    "banner": "两条链路互斥：配置渲染形态、基础设施连接方式、执行入口都不同。选定后本向导只渲染该链路；之后随时可回到这一步改选（已完成的初始化不会被破坏——它是幂等的）。",
+    "baremetal": {
+      "name": "裸金属编排",
+      "summary": "Cupbearer 本体：版本目录 + current 软链原子切换，通过 Tinyvisor 或宝塔守卫重启，健康判定 + 冒烟 + 一键回滚。",
+      "points": [
+        "产物按声明的来源取件（local_path / ci_release / grail）",
+        "初始化时渲染各服务的裸金属配置（deploy/config 模板）",
+        "部署逐项目执行：落盘 → 切链 → 重启 → 健康 → 冒烟",
+        "适合长期运行的单机/多机裸环境"
+      ]
+    },
+    "container": {
+      "name": "容器编排",
+      "summary": "compose 模板承载整套接线，Cupbearer 按清单已发布的镜像引用生成 override 并一键 up -d；容器生命周期由 compose 负责。",
+      "points": [
+        "镜像即版本：清单 container 段必须声明已发布镜像引用",
+        "初始化时合并 deploy/.env + 生成签名密钥",
+        "基础设施经 ha-infra 网络以服务名连接（mysql:3306 形态）",
+        "适合容器化环境；回滚按镜像 digest 钉死"
+      ]
+    }
+  },
+  "channel": {
+    "banner": "在首次设置时选择全局发布通道，之后可在工作台的「设置」中修改。修改会在下次部署时影响所有通过 Grail 取件的项目。",
+    "containerLockedBanner": "Docker 通道仅限 Release：容器路径的产物是镜像引用，不使用 Grail 渠道；本向导在容器链路下将发布通道锁定为 Release，Candidate/CI 不可选。",
+    "unavailableBadge": "容器路径不可用",
+    "saving": "保存中…",
+    "confirm": "确认并保存发布通道",
+    "savedNote": "已保存为全局常驻值：将在下次部署生效（不触发自动重部）。",
+    "saveFailed": "保存失败：{{error}}",
+    "default": {
+      "name": "默认（各项目清单声明）",
+      "summary": "不覆盖：每个项目沿用自家 deploy-manifest.yaml 里声明的 Grail 渠道。",
+      "points": [
+        "保持清单原语义",
+        "适合各项目渠道需求不一致的日常形态"
+      ]
+    },
+    "release": {
+      "name": "Release",
+      "summary": "全局覆盖为正式发布产物。",
+      "points": [
+        "所有 Grail 取件项目统一走正式渠道",
+        "容器路径唯一允许的通道"
+      ]
+    },
+    "candidate": {
+      "name": "Candidate",
+      "summary": "全局覆盖为候选（预发布）产物。",
+      "points": [
+        "用于批量试用候选版本",
+        "仅裸金属 Grail 链路可用"
+      ]
+    },
+    "ci": {
+      "name": "CI",
+      "summary": "全局覆盖为最新 CI 构建产物。",
+      "points": [
+        "用于联调排障，随时可能不稳定",
+        "仅裸金属 Grail 链路可用"
+      ]
+    }
+  },
+  "preflight": {
+    "intro": "部署/回滚开局前的一次性全量检查；阻断项会直接拒绝运行，警告项放行。",
+    "rerun": "重新预检",
+    "unavailable": "预检不可用",
+    "unavailableHint": "常见原因：编排未启用（503）或清单校验失败（400）。回到第 2 步自检定位；校验分项错误在第 4 步可读。",
+    "clean": "无阻断项：可以进入执行。",
+    "cleanWithWarnings": "无阻断项，但有 {{n}} 条警告（放行，建议看一眼）：可以进入执行。",
+    "blockedBanner": "{{n}} 个阻断项：运行会被拒绝。逐项给出了下一步动作，处理后重新预检。",
+    "blockersTitle": "阻断项（{{n}}）",
+    "warningsTitle": "警告项（{{n}}）",
+    "whatToDo": "怎么办：",
+    "allPassed": "全部检查项通过（检查时间 {{at}}）。",
+    "hintTinyvisor": "确认 Tinyvisor 进程在运行；核对 Cupbearer 凭据文件 tinyvisor_api_key 与 Tinyvisor 配置 apiKey 完全一致；核对 orchestration.tinyvisor.url 地址与端口。",
+    "hintPath": "按报错路径创建目录并保证 Cupbearer 运行用户可写（mkdir -p <路径>），或修正清单 baremetal.install 的声明。涉及路径：{{detail}}",
+    "hintEnvFile": "容器路径需要 deploy/.env：先完成第 3 步初始化（会合并生成），或手工创建后重试。",
+    "hintPort": "端口被占：停掉占用进程，或修改清单 facts.ports 声明（本地隔离环境可用 Cupbearer 配置 overrides.<项目>.ports 重映射，不改生产清单）。",
+    "hintDisk": "磁盘不足：清理空间后重试；detail 里给出了需要的量与所在路径。",
+    "hintArtifact": "产物不在场或校验不过：local_path 先构建二进制并生成 .sha256 旁路文件；grail 先确认 Grail 站点可达且该 release 已发布。回到第 4 步核对来源声明。",
+    "hintSmokeSecrets": "冒烟引用的 ${secret:<name>} 在凭据文件 smoke_secrets 里缺失：补齐后重试（密钥只进凭据文件，不进清单）。",
+    "hintDependency": "依赖不可达：先把被依赖的服务部署起来（或确认其外部实例在线），再重跑预检。",
+    "hintDefault": "按 detail 中的具体路径/端口/地址处理；修正后点右上角重新预检。"
+  },
+  "execute": {
+    "containerBanner": "容器路径：Cupbearer 按各项目清单已发布的镜像引用生成 compose override 并执行 <code>docker compose up -d</code>，结果如实回报为一次 container-trigger 运行。清单缺引用、模板缺服务会记入运行备注，不静默。",
+    "scopeTitle": "项目范围（不勾选 = 全量）",
+    "noProjects": "Cupbearer 当前没有报告可部署的项目。",
+    "dryRun": "演练模式（dry-run）",
+    "dryRunHint": "只输出计划与预检报告，不落盘不重启——第一次务必先演练",
+    "autoRollback": "健康判定失败时自动回滚",
+    "autoRollbackHint": "默认开启；关闭后失败只记录不回退",
+    "buttonRunning": "运行中…",
+    "triggerContainer": "一键触发容器栈",
+    "startDryRun": "开始演练",
+    "startDeploy": "开始部署",
+    "rejected": "触发被拒绝",
+    "rejectedWithUpstream": "触发被拒绝（上游 HTTP {{status}}）",
+    "guidancePreflight": "这是预检阻断：回到上一步看分项与处理方式。",
+    "guidanceValidation": "这是清单校验拒绝：回到第 4 步看分项错误。",
+    "guidanceInProgress": "已有一次运行正在执行，可在工作台的「运行记录」中查看进度。",
+    "guidanceDefault": "修正后重新触发；运行记录会保留本次失败现场。",
+    "badgeRunning": "运行中",
+    "badgeDone": "完成",
+    "badgeFailed": "失败",
+    "noResultsYet": "运行刚启动，尚无逐项结果…",
+    "outcome": {
+      "pending": "等待中",
+      "up-to-date": "已是最新",
+      "deployed": "已部署",
+      "rolled-back": "已回滚",
+      "reachable": "依赖可达",
+      "failed": "失败",
+      "skipped": "跳过",
+      "foreign": "非管辖(只读)",
+      "plugin": "插件(只登记)",
+      "dry-run": "演练"
+    }
+  },
+  "health": {
+    "loadFailed": "无法读取状态",
+    "noManagedContainer": "没有受 Cupbearer 管理的项目可确认。容器路径的栈状态以 compose/容器自身为准；本表仅反映 Cupbearer 视角。",
+    "noManagedBaremetal": "没有受 Cupbearer 管理的项目可确认。返回「产物来源」检查清单。",
+    "allGood": "终局核对通过：{{n}} 个受管项目都在运行已登记的版本，且健康探测通过。",
+    "notAllReady": "尚未全部就绪：{{healthy}}/{{total}} 健康，{{aligned}}/{{total}} 版本对齐。可在下表查看异常服务，并在工作台的「运行记录」中查看部署详情。",
+    "daemonUnreachable": "守护进程不可达（{{name}}）。",
+    "colProject": "项目",
+    "colManager": "管理归属",
+    "colDeclared": "声明版本",
+    "colActive": "活跃版本",
+    "colProcess": "进程状态",
+    "colHealth": "健康",
+    "validationRow": "（校验错误行）",
+    "misaligned": "未对齐",
+    "healthy": "健康",
+    "unhealthy": "异常",
+    "refresh": "刷新状态",
+    "smokeNote": "冒烟（facts.smoke）结果包含在运行详情的步骤里——冒烟失败 = 部署失败，会自动回滚。"
+  },
+  "deployPath": {
+    "baremetal": "裸金属",
+    "container": "容器"
+  },
+  "selfCheck": {
+    "intro": "聚合 Cupbearer 只读端点一次查全；失败项都带下一步动作。路径：{{path}}。",
+    "rerun": "重新自检",
+    "status": {
+      "ok": "通过",
+      "warn": "警告",
+      "fail": "未通过"
+    },
+    "nextLabel": "下一步：",
+    "failBanner": "有未通过项。可以先处理再继续；也可以跳过本步（跳过会留痕），但被拦下的问题会在后面的步骤再次出现。",
+    "cupbearerReachable": "Cupbearer 可达",
+    "deployToken": "部署凭据",
+    "deployTokenConfigured": "deploy token 已配置（变更端点可用）",
+    "deployTokenMissing": "deploy token 未配置：初始化执行与部署触发都会被拒绝（fail-closed）",
+    "deployTokenFix": "在 Cupbearer 凭据文件（orchestration.credentials_path）写入 deploy_token；新版本首启会自动生成，重启 Cupbearer 即可。",
+    "webuiSupervision": "运维面板监督",
+    "webuiModeAddress": "{{mode}}（{{address}}）",
+    "webuiModeDetail": "{{mode}}：{{detail}}",
+    "webuiFix": "把 Cupbearer-WebUI 二进制放到 Cupbearer 配置指定或相邻位置；独立部署时可忽略本项。",
+    "bootstrapStatus": "初始化状态",
+    "bootstrapStatusFix": "bootstrap 层应始终可用；检查 Cupbearer 日志。",
+    "orchestrationEnabled": "编排已启用",
+    "orchestrationOk": "orchestration.enabled=true，聚合到 {{n}} 个项目",
+    "manifestsPresent": "清单在场",
+    "manifestsMissing": "扫描根下没有任何 deploy-manifest.yaml",
+    "manifestsMissingFix": "在每个项目仓库根目录创建 deploy-manifest.yaml（schema 位置：Cupbearer internal/manifest 与 knowledge/0002；可参考任一现有仓库的清单）。本向导第 4 步提供骨架生成。",
+    "manifestsLoaded": "{{n}} 个项目清单已装载",
+    "manifestLoadErrors": "清单装载错误",
+    "manifestLoadErrorsFix": "装载错误多为个别文件损坏/重名；按错误里的路径处理，重名会按确定性规则取舍。",
+    "manifestValidation": "清单校验",
+    "validationPassed": "通过",
+    "validationPassedWarnings": "通过，但有 {{n}} 条警告",
+    "validationErrors": "{{n}} 项错误：{{errors}}",
+    "validationErrorsTruncated": "{{n}} 项错误：{{errors}}…",
+    "validationFailedFix": "校验失败时 Cupbearer 拒绝一切运行。按分项错误修正清单（schema：Cupbearer knowledge/0002），修完重点自检。本向导第 4 步可查看全部分项错误。",
+    "daemon": "守护进程（{{name}}）",
+    "daemonReachable": "可达",
+    "daemonUnreachable": "不可达。部署预检会检查所选项目需要的管理通道。",
+    "projectStatusProbe": "项目状态探测",
+    "infraName": "{{label}} 基础设施",
+    "infraAbsent": "未检测到",
+    "infraAbsentFix": "下一步（密钥与初始化）可一键拉起；已有外部实例也会在那里接管。",
+    "infraHealthy": "{{mode}}，健康",
+    "infraUnconfirmed": "{{mode}}，未确认健康",
+    "infraModeContainer": "受管容器",
+    "infraModeReused": "接管复用",
+    "infraProbe": "基础设施探测",
+    "nextOrchestrationDisabled": "编辑 Cupbearer 的 config.yaml：设置 orchestration.enabled: true，并配好 scan_roots / tinyvisor.url / credentials_path，然后重启 Cupbearer。配置形状见 Cupbearer README 的 \"Bare-metal orchestration (opt-in)\" 一节。",
+    "nextUnreachable": "确认 Cupbearer 进程在运行、本面板配置的 cupbearer.base_url 与其监听地址一致。",
+    "nextGeneric": "查看错误详情；若涉及配置项，对照 Cupbearer README 与 knowledge/ 目录修正后重点自检。"
+  },
+  "publicUrl": {
+    "hrpauth": {
+      "label": "Armorial 对外地址",
+      "service": "Armorial（账号 / 认证服务）",
+      "usage": "OAuth issuer 与令牌签发、各服务经此校验身份",
+      "localHint": "本机直连 2778 端口",
+      "placeholder": "生产填真实域名，如 https://armorial.example.com"
+    },
+    "frontend": {
+      "label": "账号门户前端地址",
+      "service": "账号门户前端（WebUI，可选）",
+      "usage": "玩家/用户访问的账号页；OAuth 登录回调落在这里（/oauth/callback）",
+      "localHint": "本机 WebUI 默认 8080（compose 以 --profile webui 启用）",
+      "placeholder": "生产填真实域名，如 https://auth.example.com"
+    },
+    "ygg": {
+      "label": "Yggdrasil-API 对外地址",
+      "service": "Yggdrasil-API（YGG，会话 / 中继 API）",
+      "usage": "客户端 / SDK 访问的会话与中继接口",
+      "localHint": "本机直连 2770 端口（生产经反代挂域名路径时形如 /yggdrasil-api）",
+      "placeholder": "生产填真实域名，如 https://armorial.example.com/yggdrasil-api"
+    },
+    "haskinproxy": {
+      "label": "HASkinProxy 对外地址",
+      "service": "HASkinProxy（皮肤代理）",
+      "usage": "皮肤 / 材质资源的对外代理入口",
+      "localHint": "本机直连 2702 端口",
+      "placeholder": "生产填真实域名，如 https://skin-proxy.example.com"
+    },
+    "winnerproxy": {
+      "label": "WinnerProxy 对外地址",
+      "service": "WinnerProxy（胜出 / 结果代理）",
+      "usage": "对外结果与胜出回调代理",
+      "localHint": "本机直连 2777 端口",
+      "placeholder": "生产填真实域名，如 https://winner-proxy.example.com"
+    },
+    "webui": {
+      "label": "运维面板对外地址",
+      "service": "Cupbearer-WebUI（本运维面板）",
+      "usage": "面板自身的对外访问地址（public_base_url）",
+      "localHint": "模板默认 2771（裸金属生产实测端口，18081 系历史笔误已废）；演练环境按其实际端口填",
+      "placeholder": "生产填真实域名，如 https://maintenance.example.com"
+    }
+  },
+  "bootstrap": {
+    "policy": {
+      "skip": {
+        "name": "跳过（保留现状）",
+        "summary": "不建库、不改账号，databases 步整体不动，只补其余步骤。最保守：不动任何既有对象；探测不到冲突时此选择不生效（照常创建）。"
+      },
+      "reuse": {
+        "name": "沿用（不改口令）",
+        "summary": "保留既有账号的口令，你需要提供它的当前口令；验证通过后收编进本次状态继续。不改任何既有对象，但要求你确实掌握现口令。"
+      },
+      "takeover": {
+        "name": "接管（改口令）",
+        "summary": "把既有账号的口令改为本次生成的凭据再继续。破坏性最大：依赖该账号既有口令的其他系统会失联，只在确认可以统一改口令时选。"
+      }
+    },
+    "policyNone": "未选择",
+    "source": {
+      "managedContainerEnv": "受管容器 env",
+      "bootstrapState": "本实例状态",
+      "envFile": "本实例 .env",
+      "historical": "历史实例产物",
+      "none": "无"
+    },
+    "prefilledBadge": "已自动预填 · 对目标验证通过",
+    "sourceLine": "来源：{{source}}",
+    "sourceWithProvenance": "来源：{{source}} — {{provenance}}",
+    "infraManaged": "受管容器",
+    "infraReused": "接管复用",
+    "infraAbsent": "未检测到",
+    "infraHealthy": "健康",
+    "infraUnconfirmed": "未确认健康",
+    "infraLaunch": "一键拉起",
+    "infraBaremetalLink": "裸金属链路连：<code>{{address}}</code>",
+    "infraComposeLink": "容器链路连：<code>{{address}}</code>",
+    "infraImage": "镜像：{{image}}",
+    "infraVolume": "数据卷：{{volume}}（容器删了数据不丢）",
+    "infraMissing": "尚未可用。点\"一键拉起\"自动生成凭据、拉起容器并等待真正可用；所选部署路径按对应形态连接。",
+    "infraCredentialFound": "凭据已识别 · 验证通过",
+    "loadFailed": "无法读取初始化状态",
+    "noTokenBanner": "Cupbearer 尚未配置部署凭据（deploy token）：预览可用，但一键执行会被后端拒绝（fail-closed）。",
+    "infraTitle": "基础设施（MySQL / Redis）",
+    "infraIntro": "当前路径为{{path}}：基础设施按所选路径的连接形态使用。已存在就接管复用，不会重复起；缺失时一键拉起并等待真正可用。",
+    "dbTitle": "既有数据库的处置",
+    "reprobe": "重新探测凭据预填",
+    "dbIntro": "初始化前会先探测目标库与应用账号是否已存在、本次凭据能否验证。只有当\"应用账号已存在且口令不一致\"（例如在这台机器上重新初始化、上次初始化中断后重来）时，下面的选择才生效；探测不到冲突时一律照常创建，选什么都不破坏。冲突已探测到而未做选择时，运行会明确失败、不改动任何数据库对象。",
+    "prefillReady": "凭据预填可用",
+    "prefillFound": "已找到既有账号 {{account}} 的可追溯凭据（来源：{{source}}），并对目标验证通过；选择\"沿用\"时自动填入。",
+    "prefillFoundWithProvenance": "已找到既有账号 {{account}} 的可追溯凭据（来源：{{source}} — {{provenance}}），并对目标验证通过；选择\"沿用\"时自动填入。",
+    "skipRationale": "默认预选\"跳过\"的理由：它是唯一不动任何既有对象的选择；首次初始化（无冲突）时它不生效、照常建库，所以不会挡住新人，也不会替人做破坏性决定。",
+    "existingPwdLabel": "既有账号的当前口令（沿用必填；先验证、后收编进状态，绝不回显）",
+    "existingPwdPlaceholder": "既有应用账号的当前口令",
+    "reuseNeedsPassword": "选择沿用（reuse）时必须提供既有账号的当前口令",
+    "urlsTitle": "对外地址（只有你知道）",
+    "restoreDefaults": "恢复默认（回环 + 模板端口）",
+    "urlsIntro": "其余一切（全部密钥、库与账号、内部地址、签名密钥）都由后端自动生成/推导，无需填写。下面六项已预填本机默认值——回环 + 各服务在配置模板里的默认端口（来源：Cupbearer deploy/.env.example 与渲染模板，见向导说明）；生产部署请改成真实域名。预填只补空字段，你改过的值不会被覆盖；回环 + 端口是合法的本地演练形态。",
+    "noLocalDefault": "本机无此默认——不适用可留空，生产按实填写",
+    "localDrillPrefix": "本地演练：{{hint}}",
+    "localOnlyNote": "本地演练地址（回环），生产请换真实域名",
+    "urlRequired": "必填：客户端/玩家要访问这个对外地址，空着服务起不来（本地演练可用已预填的回环地址）",
+    "urlInvalid": "需要带协议的完整 URL；本机演练形如 http://127.0.0.1:2778，生产形如 https://armorial.example.com",
+    "advanced": "高级（接管外部 MySQL / 覆盖默认值，通常不用填）",
+    "adminHostLabel": "MySQL 管理口地址（接管外部实例时填；留空 = 127.0.0.1）",
+    "adminPortLabel": "MySQL 管理口端口（留空 = 3306）",
+    "adminUserLabel": "MySQL 管理账号（留空 = root）",
+    "adminPwdLabel": "MySQL 管理口令（接管已有实例时必填；一键拉起则留空自动生成）",
+    "adminPwdPlaceholder": "留空 = 自动生成并一键拉起",
+    "mysqlPortLabel": "MySQL 宿主发布端口（探测/拉起用；留空 = 3306）",
+    "redisPortLabel": "Redis 宿主发布端口（探测/接管用；留空 = 6379）",
+    "redisPwdLabel": "Redis 口令（接管外部实例时填；受管容器自动生成；无口令留空）",
+    "redisPwdPlaceholder": "留空 = 无口令或由受管容器生成",
+    "allowLaunch": "探测不到时允许一键拉起受管容器",
+    "allowLaunchHint": "关闭后只接管已有实例：探测不到 MySQL/Redis 会直接报缺，不会新建容器",
+    "derivedNote": "库名、应用账号、客户端 id、内部地址等默认值由后端按生态约定推导；如需覆盖请直接调用 Cupbearer 的 /api/v1/deploy/bootstrap/run 提交完整输入。",
+    "renderTitle": "裸金属配置渲染输出",
+    "renderIntro": "deploy/config 模板将渲染到下列路径（已存在的文件绝不覆盖）。清单在场时后端已按\"安装根+配置文件名\"预填；也可以填一个根目录批量补齐空行。",
+    "rootDirLabel": "输出根目录（批量填充用，例如 /www/wwwroot）",
+    "fillEmpty": "填充空行",
+    "outputLabel": "{{svc}}（{{file}}）",
+    "outputPlaceholder": "例如 /www/wwwroot/{{svc}}/{{file}}",
+    "preview": "预览（不落盘）",
+    "running": "初始化进行中…",
+    "runNow": "一键初始化",
+    "rerun": "重跑（从断点继续）",
+    "currentPolicy": "当前处置：{{policy}}",
+    "currentPolicyReuse": "当前处置：{{policy}}（需提供既有口令）",
+    "fieldErrorsTitle": "以下必填项缺失或不合法，请修正后重试：",
+    "fieldErrorLine": "<code>{{field}}</code>：{{message}}",
+    "planTitle": "预览（dry-run，未落盘）",
+    "runTitle": "初始化运行 {{id}}",
+    "runStateRunning": "进行中",
+    "runStateDone": "完成",
+    "runStateFailed": "失败（可重跑续跑）",
+    "generatedSecrets": "生成的机密值（仅指纹，绝不回显明文）",
+    "currentSecrets": "当前已生成的机密（指纹）"
+  },
+  "supervisor": {
+    "banner": "主管器只作用于被托管的进程：静态产物与外部依赖（MySQL / Redis 等）各走自己的生命周期，不随主管器切换（规格 §Bare-metal supervisor）。",
+    "selectedBadge": "已选择",
+    "pendingBadge": "待上游产物就绪",
+    "selectedLine": "已选择：<strong>{{name}}</strong>。这个选择会写入草稿（firstRun.supervisor），后面的服务选择才知道按什么注册进程。",
+    "noneSelected": "尚未选择主管器：选定后才能继续（也可以跳过，跳过会留痕）。",
+    "tinyvisor": {
+      "name": "Tinyvisor",
+      "summary": "由 Cupbearer 安装或复用固定版本的 Tinyvisor，保证 tmux 依赖与开机自启，再按项目 ID 注册并启动被托管的进程。",
+      "points": [
+        "缺失时安装固定版本并校验受控 API 可达",
+        "重试复用既有安装与注册，不重复安装",
+        "注册与启动按服务项目 ID 进行"
+      ]
+    },
+    "aapanel": {
+      "name": "宝塔 / aaPanel",
+      "summary": "面板守卫：插件自检通过后由宝塔面板接管被托管的进程；空面板也要能继续。",
+      "points": [
+        "插件读取既有 Go 项目记录并校验活动可执行文件",
+        "面板拒绝某个操作时，要报出项目与失败检查",
+        "缺失面板记录的装配仍是一个实现依赖"
+      ],
+      "pending": "宝塔插件 ZIP（ha_service_guard 的版本化产物）的分发与「已安装，继续」自检入口尚未实现：待上游产物就绪。本步骤只登记主管器选择，不提供下载链接（当前没有可指的真实产物）。"
+    }
+  },
+  "services": {
+    "banner": "服务选择排在任何会改动的步骤之前：依赖闭包、外部依赖的供应要求、锁定项与 SDK 能力事实都由后端从所选版本的清单解析，浏览器端不按名称推断（规格 §Service selection）。",
+    "noSourceBanner": "服务集合要从服务器侧的清单解析：目前草稿里既没有 root_manifest_path 也没有 source_root，后端会拒绝这次解析。请先在「开荒导入」里选定来源（或填好服务器侧路径），也可以跳过本步（跳过会留痕）。",
+    "resolveFailed": "服务选择解析失败：{{error}}",
+    "blockersTitle": "阻断项（{{n}}）",
+    "blockersBadge": "应用前必须解决",
+    "resolved": "本次解析出 {{n}} 个服务；已显式勾选 {{selected}} 个{{unknown}}。",
+    "unknownSdkNote": "；其中 {{n}} 个服务的 SDK 能力未知（应用前必须解决）",
+    "selectedTitle": "本次已选（{{n}}）",
+    "selectedNote": "上方清单里的勾选框表示「把这个服务加入本次选择」；加入之后可以在这里取消。依赖闭包必需项与规格锁定项由后端始终纳入，不受这里的取消影响。",
+    "noneSelected": "尚未显式勾选额外服务：本次只会部署依赖闭包里的必需项（Core 与 Armorial WebUI 被规格锁定）。",
+    "remove": "取消"
+  },
+  "network": {
+    "noSelections": "还没有解析出的服务集合：请先在「服务选择」步骤解析服务清单，这里才有逐服务逐监听器的端口、绑定地址、公开主机名与托管归属可改。",
+    "banner": "逐服务逐监听器一行：监听端口、绑定地址、公开主机名与托管归属。端口与公开主机名可以改（写进草稿的显式编辑，键是字段完整路径）；绑定地址当前只读展示。托管按站点决定，与进程主管器相互独立。",
+    "conflictTitle": "存在冲突（{{n}}），本步不能通过",
+    "recheckNote": "后端在应用前还会再校验一次；这里先把冲突当场挑出来。",
+    "footerNote": "托管归属只登记在草稿里：Caddy 的安装、路由生成与 reload 属于站点激活流程，后端当前尚未实现（待实现）；选择「外部托管」不会触发任何 Caddy 动作，只给出可交接的文档根 / 上游地址。",
+    "portDup": "端口 {{port}} 与 {{other}} 重复：同一实例上监听端口不能重复",
+    "hostDup": "主机名 {{host}} 与 {{other}} 冲突：一个公开主机名只能指向一个服务",
+    "portNotInteger": "端口必须是 1–65535 的整数",
+    "portOutOfRange": "端口必须在 1–65535 之间",
+    "portClash": "端口 {{port}} 与 {{other}} 重复，已当场拒绝",
+    "hostClash": "主机名 {{host}} 与 {{other}} 冲突（一个公开主机名只能指向一个服务），已当场拒绝",
+    "staticBadge": "静态站点",
+    "noListenerBadge": "无命名监听器",
+    "bind": "绑定 {{bind}}",
+    "bindUnset": "（清单未声明）",
+    "portLabel": "监听端口",
+    "portPlaceholder": "未解析",
+    "hostLabel": "公开主机名（按服务登记）",
+    "hostPlaceholder": "（未设置，可留空）",
+    "hostingLabel": "托管归属",
+    "hostingAria": "{{key}} 的托管归属",
+    "fieldPaths": "字段路径：{{portPath}} · {{hostPath}} · 托管键 {{hostingKey}}",
+    "noPortField": "（无监听器端口字段）",
+    "noHostField": "（无公开地址字段）",
+    "documentRoot": "文档根 {{path}}",
+    "hosting": {
+      "none": "未托管（不生成任何站点）",
+      "caddy": "CB 托管 Caddy（待实现：安装 / 路由 / reload 尚未落地）",
+      "external": "外部托管（记录地址与文档根，交给操作员接入）",
+      "panel": "宝塔面板托管（静态站直接指向文档根）"
+    }
+  },
+  "review": {
+    "banner": "预览只是数据：不安装软件、不启动服务、不写数据库、不生成凭据。应用是唯一的写动作，它必须回带本次预览的修订号；源配置一变，修订号即失效（规格 §One settings form）。",
+    "noSourceBanner": "预览需要服务器侧的清单来源：草稿里既没有 root_manifest_path 也没有 source_root，后端无法解析服务与字段，也就给不出预览与修订号。请先在「开荒导入」里选定来源再回到本步，或跳过本步（跳过会留痕）。",
+    "staleError": "预览已失效：输入或源配置已经变化，请重新预览后再应用。",
+    "applyBlocked": "应用被后端拦下：{{error}}",
+    "staleBanner": "预览已失效：请重新生成预览（下方按钮会重新取一次预览），再应用。",
+    "zeroChangeBanner": "零变更计划：这次只写 Cupbearer 自己的清单，不动运行中的进程（不会安装软件、不会重启服务）。",
+    "appliedTitle": "应用结果",
+    "appliedBadge": "已写入变更",
+    "zeroChangeBadge": "零变更：只写清单，不动运行进程",
+    "operationId": "操作 ID {{id}}",
+    "pendingTitle": "需要操作员手工完成的动作（{{n}}）",
+    "applying": "应用中…",
+    "apply": "应用变更",
+    "repreview": "重新预览",
+    "blockerHint": "存在 {{n}} 条阻断项，应用按钮已禁用：阻断项必须先解决（回到前面的步骤调整，或跳过本步留痕）。"
+  },
+  "receipt": {
+    "noOperation": "还没有开荒操作 ID：完成「审查并应用」后才会创建操作记录，那时才有分支特定的完成回执。",
+    "intro": "操作 ID <code>{{id}}</code>；回执由后端在分支特定的检查通过后登记。",
+    "noReceiptTitle": "该操作尚未产生分支特定回执",
+    "backendReply": "后端回复：{{error}}",
+    "noReceiptNote": "预览、dry run、历史上无关的部署或单个文件登记都不构成完成回执。",
+    "deriving": "派生中…",
+    "completeDraft": "补齐部署",
+    "completeDraftHint": "独立草稿预选缺失组件与其必需依赖；关闭回执不影响已登记的服务。",
+    "draftCreated": "草稿已创建：{{id}}；预选 {{n}} 项（新增 {{added}}）",
+    "draftStillMissing": "；仍缺：{{missing}}（待上游产物就绪）",
+    "noneAdded": "无",
+    "draftFailed": "补齐部署草稿创建失败：{{error}}",
+    "postSetup": "开荒后设置",
+    "postSetupHint": "次要入口：规格已给出「开荒后设置」的设计（待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复），该页面尚未实现；此处只保留入口与返回导航。"
+  },
+  "discovery": {
+    "title": "发现已部署目录",
+    "intro": "扫描深度由部署根目录 deploy-manifest.yaml 的 discovery.depth 声明（默认 1）；不读取 .env，不接管进程。",
+    "rescan": "重新扫描",
+    "noCandidates": "未发现候选目录。请确认 Cupbearer 配置 orchestration.deployment_roots 并重启服务。",
+    "truncated": "{{root}}: 目录数量达到扫描上限，结果已截断；请缩小部署根范围后重试。",
+    "rootSummary": "发现深度 {{depth}} 层，识别到 {{n}} 份 deploy-manifest.yaml；仅导入有效的 manual/aapanel 只读清单。",
+    "importManifestsBtn": "一键导入可用 Manifest（{{n}}/{{total}}）",
+    "imported": "已导入",
+    "manifestBatch": "清单批量导入",
+    "importable": "可导入",
+    "needsReview": "需核对",
+    "currentConfig": "当前配置 · {{config}}",
+    "httpPort": "HTTP 端口 {{port}}",
+    "httpPortWithOrigin": "HTTP 端口 {{port}} · {{origin}}",
+    "adoptBtn": "使用现有配置接管",
+    "noHealth": "未探测到健康端点，可核对后手动填写。",
+    "projectLabel": "项目名",
+    "displayNameLabel": "显示名",
+    "managerFieldLabel": "只读管理归属",
+    "managerManual": "manual（人工管理）",
+    "managerAapanel": "aapanel（面板管理）",
+    "httpPortLabel": "HTTP 端口",
+    "healthPathLabel": "健康路径",
+    "expectedStatusLabel": "期望状态码",
+    "importBtn": "确认导入所选（{{n}}）",
+    "fillRequired": "请补全所选项目的项目名、显示名、端口与健康路径后再导入。",
+    "importedNotice": "已导入 {{n}} 个项目，清单保存在 Cupbearer 状态目录；未改动服务目录或进程。",
+    "adoptedNotice": "已按现有配置登记 {{name}}。",
+    "manifestImportedNotice": "已从 deploy-manifest.yaml 批量导入 {{n}} 个只读项目{{skipped}}。原服务目录与进程均未改动。",
+    "skippedSuffix": "；跳过 {{n}} 个不安全或无效清单：{{items}}",
+    "skippedItem": "{{name}}（{{reason}}）"
+  }
+}

@@ -1,1 +1,553 @@
-{}
+{
+  "steps": {
+    "path": {
+      "title": "Choose deployment path",
+      "why": "Bare metal and containers are mutually exclusive tracks: on bare metal, Cupbearer switches version directories and restarts through Tinyvisor or the aaPanel guard; containers are carried by the compose template, where Cupbearer only triggers the stack. Config rendering, how infrastructure is reached, and the execution entry point all depend on the path, so pick one first — a single deployment uses exactly one."
+    },
+    "channel": {
+      "title": "Release channel",
+      "why": "Bare-metal projects that fetch artifacts through Grail share one global release channel (release / candidate / ci). Choose it explicitly on first run: \"Default\" means no override, so each project keeps the channel declared in its own manifest; an explicit channel applies to every project at once (effective on the next deployment, and never written back to any project manifest). Note: the Docker/container path does not use Grail channels (artifacts ship as images) — on the container track the channel is locked to Release and candidate/ci are unavailable."
+    },
+    "selfcheck": {
+      "title": "Environment & dependency self-check",
+      "why": "Deploying requires Cupbearer orchestration enabled, loadable manifests, and ready infrastructure. This step surfaces every problem at once instead of letting you trip over them one by one later."
+    },
+    "supervisor": {
+      "title": "Supervisor",
+      "why": "On bare metal the supervisor only owns hosted processes (static artifacts and external dependencies each follow their own lifecycle). When Tinyvisor is missing, a pinned version is installed with tmux dependencies and autostart guaranteed; for aaPanel, the plugin must first be obtained and pass its self-check — an empty panel still lets you continue. Settle the supervisor first, so service selection knows how to register processes."
+    },
+    "services": {
+      "title": "Service selection",
+      "why": "Service selection must come before any step that changes something: the required dependency closure is resolved from the manifests of the selected version, listing connection or provisioning needs for external dependencies such as MySQL / Redis. Armorial Core and Armorial WebUI are locked in new deployments and full-instance restores, with the reason stated; services whose WebUI SDK capability is unknown must be resolved before apply — the browser never infers anything from a name."
+    },
+    "bootstrap": {
+      "title": "Secrets & initialization",
+      "why": "Every platform secret, database, signing key, and rendered config is generated or derived idempotently by the backend (the Cupbearer bootstrap layer). Only after this step do services have config and infrastructure to start with; reruns only fill in what is missing and never overwrite existing values. In the first-run flow this is the third step — after the supervisor and service selection."
+    },
+    "network": {
+      "title": "Network & hosting",
+      "why": "One row per service and named listener: listen port, bind address, optional public hostname, and hosting owner. Static sites get a public address and a document root, and claim an extra port only when the hosting style needs one. Duplicate listeners, conflicting hostnames, and taken ports must be rejected on the spot. Hosting is decided per site and is independent of the process supervisor."
+    },
+    "source": {
+      "title": "Artifact source",
+      "why": "Deployment means getting artifacts onto the target machine. Each project declares its artifact source in the manifest (local_path / ci_release / grail; on the container path it is an image reference). When a source's prerequisites are unmet, deployment fails at preflight or execution — so verify them here first."
+    },
+    "preflight": {
+      "title": "Preflight",
+      "why": "Before a run starts, Cupbearer checks everything it can (writable directories and symlinks, ports in use, reachability of required daemons, artifacts present, disk space, dependency reachability). Blockers reject the run outright — seeing them now beats failing after you press execute."
+    },
+    "review": {
+      "title": "Review & apply",
+      "why": "Show the operator exactly what is about to be written: effective values and their origin, changed files, affected consumers, components needing reload/restart, and the blast radius of a credential rotation. The preview is data only — it starts no services, writes no database, and generates no credentials. Inputs are revalidated before apply, and the preview goes stale as soon as the source config changes. Changing an earlier choice also invalidates every preview that depended on it."
+    },
+    "execute": {
+      "title": "Execute",
+      "why": "Actually trigger the deployment: on bare metal each project runs artifact placement → version switch → restart → health verdict; the container path brings up the whole stack in one action. Run a dry-run first to see the plan."
+    },
+    "health": {
+      "title": "Health confirmation",
+      "why": "Deployment is complete when the declared version equals the active version, the process is alive, and the health probe passes — not when a command returns. This step gives the final verdict, and failing projects surface here."
+    },
+    "receipt": {
+      "title": "Completion receipt",
+      "why": "The receipt records the exact outcome of this operation: the version selected, data verification, the SDK build revision, public addresses, and hosting owners. Under external hosting, distinguish \"files ready for handoff\" from \"homepage verified\"; what is presented is the Armorial homepage — never the CB login page or an SDK handler control endpoint. The secondary destination is \"Post-setup\"."
+    }
+  },
+  "shell": {
+    "resumed": "Resumed from your last progress (current step: {{title}}). Backend run records already support resuming; what is restored here is the input you entered and the step you were on.",
+    "restart": "Start over",
+    "skippedTag": " (skipped)",
+    "whyStep": "Why is this step needed?",
+    "prev": "← Back",
+    "skip": "Skip this step",
+    "enterServices": "Enter service list",
+    "finish": "Finish first run and open services",
+    "next": "Next →",
+    "gateHint": "This step has not met its \"next\" condition yet: the button lights up once it does. You can also skip it — skips are recorded, and any issue you bypass will resurface in a later step.",
+    "skippedLabel": "Skipped steps:"
+  },
+  "postSetup": {
+    "title": "Post-setup",
+    "back": "Back to receipt",
+    "loading": "Reading the instance-wide read-only overview…",
+    "loadFailed": "Failed to read the post-setup overview: {{error}}"
+  },
+  "shared": {
+    "selected": "Selected",
+    "retry": "Retry",
+    "destructive": "Destructive"
+  },
+  "path": {
+    "banner": "The two tracks are mutually exclusive: config rendering shape, how infrastructure is reached, and the execution entry point all differ. Once chosen, this wizard only renders that track; you can come back to this step and switch at any time (completed initialization is not broken by it — it is idempotent).",
+    "baremetal": {
+      "name": "Bare-metal orchestration",
+      "summary": "Cupbearer itself: version directories plus an atomic switch of the current symlink, restarted through Tinyvisor or the aaPanel guard, with health verdict + smoke test + one-click rollback.",
+      "points": [
+        "Artifacts are fetched from the declared source (local_path / ci_release / grail)",
+        "Initialization renders each service's bare-metal config (deploy/config templates)",
+        "Deployment runs per project: place artifacts → switch link → restart → health → smoke",
+        "Best for long-running single- or multi-machine bare environments"
+      ]
+    },
+    "container": {
+      "name": "Container orchestration",
+      "summary": "The compose template carries the whole wiring: Cupbearer generates an override from the image references already published in the manifests and runs up -d in one action; compose owns the container lifecycle.",
+      "points": [
+        "The image is the version: the manifest's container section must declare a published image reference",
+        "Initialization merges deploy/.env and generates signing keys",
+        "Infrastructure is reached by service name over the ha-infra network (mysql:3306 style)",
+        "Best for containerized environments; rollback pins the image digest"
+      ]
+    }
+  },
+  "channel": {
+    "banner": "Pick the global release channel during first setup; you can change it later under Settings in the workbench. The change affects every project that fetches through Grail on the next deployment.",
+    "containerLockedBanner": "Docker only supports Release: container artifacts are image references and do not use Grail channels. This wizard locks the release channel to Release on the container track, so Candidate/CI are unavailable.",
+    "unavailableBadge": "Unavailable on container path",
+    "saving": "Saving…",
+    "confirm": "Confirm and save release channel",
+    "savedNote": "Saved as the global persistent value: takes effect on the next deployment (no automatic redeploy is triggered).",
+    "saveFailed": "Save failed: {{error}}",
+    "default": {
+      "name": "Default (per manifest)",
+      "summary": "No override: each project keeps the Grail channel declared in its own deploy-manifest.yaml.",
+      "points": [
+        "Keeps the manifest's original intent",
+        "Right for the usual case where projects need different channels"
+      ]
+    },
+    "release": {
+      "name": "Release",
+      "summary": "Globally override to official release artifacts.",
+      "points": [
+        "All Grail-fetched projects move to the official channel",
+        "The only channel allowed on the container path"
+      ]
+    },
+    "candidate": {
+      "name": "Candidate",
+      "summary": "Globally override to candidate (pre-release) artifacts.",
+      "points": [
+        "Use to trial candidate builds across the board",
+        "Available only on the bare-metal Grail track"
+      ]
+    },
+    "ci": {
+      "name": "CI",
+      "summary": "Globally override to the latest CI build artifacts.",
+      "points": [
+        "Use for joint debugging — may break at any time",
+        "Available only on the bare-metal Grail track"
+      ]
+    }
+  },
+  "preflight": {
+    "intro": "One full sweep of checks before a deploy/rollback starts: blockers reject the run outright, warnings let it through.",
+    "rerun": "Rerun preflight",
+    "unavailable": "Preflight unavailable",
+    "unavailableHint": "Usual causes: orchestration disabled (503) or manifest validation failed (400). Go back to step 2 for the self-check; per-item validation errors are readable in step 4.",
+    "clean": "No blockers: you can proceed to execution.",
+    "cleanWithWarnings": "No blockers, but {{n}} warnings (allowed through — worth a look): you can proceed to execution.",
+    "blockedBanner": "{{n}} blockers: the run will be rejected. Each one lists its next action — fix them, then rerun preflight.",
+    "blockersTitle": "Blockers ({{n}})",
+    "warningsTitle": "Warnings ({{n}})",
+    "whatToDo": "What to do:",
+    "allPassed": "All checks passed (checked at {{at}}).",
+    "hintTinyvisor": "Confirm the Tinyvisor process is running; check that tinyvisor_api_key in the Cupbearer credentials file matches Tinyvisor's configured apiKey exactly; verify the address and port in orchestration.tinyvisor.url.",
+    "hintPath": "Create the reported path and make it writable for the Cupbearer runtime user (mkdir -p <path>), or fix the baremetal.install declaration in the manifest. Path involved: {{detail}}",
+    "hintEnvFile": "The container path needs deploy/.env: finish step 3 initialization first (it merges and generates it), or create it by hand and retry.",
+    "hintPort": "Port taken: stop the process holding it, or change the manifest's facts.ports declaration (in a local isolated environment you can remap via Cupbearer's overrides.<project>.ports instead of editing the production manifest).",
+    "hintDisk": "Not enough disk: free up space and retry; the detail states how much is needed and where.",
+    "hintArtifact": "Artifact missing or failed verification: for local_path, build the binary and generate its .sha256 sidecar file; for grail, confirm the Grail site is reachable and that release is published. Go back to step 4 and recheck the source declaration.",
+    "hintSmokeSecrets": "A ${secret:<name>} referenced by the smoke test is missing from smoke_secrets in the credentials file: add it and retry (secrets belong in the credentials file, never in the manifest).",
+    "hintDependency": "Dependency unreachable: deploy the depended-on service first (or confirm its external instance is online), then rerun preflight.",
+    "hintDefault": "Handle the specific path/port/address given in the detail; after fixing it, hit Rerun preflight in the top right."
+  },
+  "execute": {
+    "containerBanner": "Container path: Cupbearer generates a compose override from the image references already published in each manifest and runs <code>docker compose up -d</code>, reporting the outcome as a single container-trigger run. Missing manifest references or absent template services are recorded in the run notes — nothing is silenced.",
+    "scopeTitle": "Project scope (nothing selected = everything)",
+    "noProjects": "Cupbearer currently reports no deployable projects.",
+    "dryRun": "Dry-run mode",
+    "dryRunHint": "Only prints the plan and preflight report — no writes, no restarts. Always dry-run first.",
+    "autoRollback": "Auto-rollback on health failure",
+    "autoRollbackHint": "On by default; when off, failures are only recorded and never reverted",
+    "buttonRunning": "Running…",
+    "triggerContainer": "Trigger container stack",
+    "startDryRun": "Start dry run",
+    "startDeploy": "Start deployment",
+    "rejected": "Trigger rejected",
+    "rejectedWithUpstream": "Trigger rejected (upstream HTTP {{status}})",
+    "guidancePreflight": "This is a preflight blocker: go back a step for the details and how to handle them.",
+    "guidanceValidation": "Manifest validation rejected this: go back to step 4 for the per-item errors.",
+    "guidanceInProgress": "A run is already in progress — follow its progress under Run history in the workbench.",
+    "guidanceDefault": "Fix the cause and trigger again; the run history keeps the full failure context.",
+    "badgeRunning": "Running",
+    "badgeDone": "Done",
+    "badgeFailed": "Failed",
+    "noResultsYet": "The run just started — no per-project results yet…",
+    "outcome": {
+      "pending": "Pending",
+      "up-to-date": "Up to date",
+      "deployed": "Deployed",
+      "rolled-back": "Rolled back",
+      "reachable": "Dependency reachable",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "foreign": "Foreign (read-only)",
+      "plugin": "Plugin (registered only)",
+      "dry-run": "Dry run"
+    }
+  },
+  "health": {
+    "loadFailed": "Unable to read status",
+    "noManagedContainer": "No Cupbearer-managed projects to confirm. On the container path, stack state follows compose/the containers themselves; this table only reflects Cupbearer's view.",
+    "noManagedBaremetal": "No Cupbearer-managed projects to confirm. Go back to \"Artifact source\" and check the manifests.",
+    "allGood": "Final check passed: all {{n}} managed projects run a registered version and pass their health probes.",
+    "notAllReady": "Not everything is ready yet: {{healthy}}/{{total}} healthy, {{aligned}}/{{total}} version-aligned. See the table below for the affected services, and open Run history in the workbench for deployment details.",
+    "daemonUnreachable": "Daemon unreachable ({{name}}).",
+    "colProject": "Project",
+    "colManager": "Managed by",
+    "colDeclared": "Declared version",
+    "colActive": "Active version",
+    "colProcess": "Process state",
+    "colHealth": "Health",
+    "validationRow": "(validation error row)",
+    "misaligned": "Misaligned",
+    "healthy": "Healthy",
+    "unhealthy": "Unhealthy",
+    "refresh": "Refresh status",
+    "smokeNote": "Smoke test (facts.smoke) results are part of the run's steps — a failed smoke test means a failed deployment and rolls back automatically."
+  },
+  "deployPath": {
+    "baremetal": "bare metal",
+    "container": "container"
+  },
+  "selfCheck": {
+    "intro": "One pass over Cupbearer's read-only endpoints, with a next action for every failure. Path: {{path}}.",
+    "rerun": "Rerun self-check",
+    "status": {
+      "ok": "Passed",
+      "warn": "Warning",
+      "fail": "Failed"
+    },
+    "nextLabel": "Next step: ",
+    "failBanner": "Some checks failed. Fix them and continue, or skip this step (the skip is recorded) — the issues you bypass will resurface in later steps.",
+    "cupbearerReachable": "Cupbearer reachable",
+    "deployToken": "Deploy credential",
+    "deployTokenConfigured": "deploy token configured (mutation endpoints available)",
+    "deployTokenMissing": "deploy token not configured: both initialization runs and deploy triggers are rejected (fail-closed)",
+    "deployTokenFix": "Write deploy_token into the Cupbearer credentials file (orchestration.credentials_path); recent versions generate it on first start, so restarting Cupbearer is enough.",
+    "webuiSupervision": "Ops panel supervision",
+    "webuiModeAddress": "{{mode}} ({{address}})",
+    "webuiModeDetail": "{{mode}}: {{detail}}",
+    "webuiFix": "Place the Cupbearer-WebUI binary where Cupbearer's config points or next to it; ignore this item on standalone deployments.",
+    "bootstrapStatus": "Initialization status",
+    "bootstrapStatusFix": "The bootstrap layer should always be available; check the Cupbearer logs.",
+    "orchestrationEnabled": "Orchestration enabled",
+    "orchestrationOk": "orchestration.enabled=true, {{n}} projects aggregated",
+    "manifestsPresent": "Manifests present",
+    "manifestsMissing": "No deploy-manifest.yaml found under the scan roots",
+    "manifestsMissingFix": "Create a deploy-manifest.yaml at each project repository root (schema lives in Cupbearer internal/manifest and knowledge/0002; any existing repository's manifest works as a reference). Step 4 of this wizard can generate a skeleton.",
+    "manifestsLoaded": "{{n}} project manifests loaded",
+    "manifestLoadErrors": "Manifest load errors",
+    "manifestLoadErrorsFix": "Load errors are usually a corrupt or duplicated file; follow the path in the message — duplicates are resolved by a deterministic rule.",
+    "manifestValidation": "Manifest validation",
+    "validationPassed": "Passed",
+    "validationPassedWarnings": "Passed, with {{n}} warnings",
+    "validationErrors": "{{n}} errors: {{errors}}",
+    "validationErrorsTruncated": "{{n}} errors: {{errors}}…",
+    "validationFailedFix": "While validation fails, Cupbearer rejects every run. Fix the manifests per the per-item errors (schema: Cupbearer knowledge/0002), then rerun the self-check. Step 4 of this wizard lists every error.",
+    "daemon": "Daemon ({{name}})",
+    "daemonReachable": "Reachable",
+    "daemonUnreachable": "Unreachable. Deployment preflight checks the management channels the selected projects need.",
+    "projectStatusProbe": "Project status probe",
+    "infraName": "{{label}} infrastructure",
+    "infraAbsent": "Not detected",
+    "infraAbsentFix": "The next step (secrets & initialization) can bring it up in one click; an existing external instance is adopted there instead.",
+    "infraHealthy": "{{mode}}, healthy",
+    "infraUnconfirmed": "{{mode}}, health unconfirmed",
+    "infraModeContainer": "Managed container",
+    "infraModeReused": "Adopted external",
+    "infraProbe": "Infrastructure probe",
+    "nextOrchestrationDisabled": "Edit Cupbearer's config.yaml: set orchestration.enabled: true and configure scan_roots / tinyvisor.url / credentials_path, then restart Cupbearer. See the \"Bare-metal orchestration (opt-in)\" section of the Cupbearer README for the config shape.",
+    "nextUnreachable": "Confirm the Cupbearer process is running and that this panel's cupbearer.base_url matches its listen address.",
+    "nextGeneric": "Read the error detail; if it concerns a config option, fix it against the Cupbearer README and the knowledge/ notes, then rerun the self-check."
+  },
+  "publicUrl": {
+    "hrpauth": {
+      "label": "Armorial public address",
+      "service": "Armorial (accounts / auth service)",
+      "usage": "OAuth issuer and token signing; every service verifies identities through it",
+      "localHint": "direct on port 2778 locally",
+      "placeholder": "For production use a real domain, e.g. https://armorial.example.com"
+    },
+    "frontend": {
+      "label": "Account portal frontend address",
+      "service": "Account portal frontend (WebUI, optional)",
+      "usage": "The account page players visit; the OAuth login callback lands here (/oauth/callback)",
+      "localHint": "local WebUI defaults to 8080 (compose enables it with --profile webui)",
+      "placeholder": "For production use a real domain, e.g. https://auth.example.com"
+    },
+    "ygg": {
+      "label": "Yggdrasil-API public address",
+      "service": "Yggdrasil-API (YGG, session / relay API)",
+      "usage": "Session and relay endpoints used by clients / SDKs",
+      "localHint": "direct on port 2770 locally (behind a reverse proxy in production, typically under /yggdrasil-api)",
+      "placeholder": "For production use a real domain, e.g. https://armorial.example.com/yggdrasil-api"
+    },
+    "haskinproxy": {
+      "label": "HASkinProxy public address",
+      "service": "HASkinProxy (skin proxy)",
+      "usage": "Public proxy entry for skin / texture resources",
+      "localHint": "direct on port 2702 locally",
+      "placeholder": "For production use a real domain, e.g. https://skin-proxy.example.com"
+    },
+    "winnerproxy": {
+      "label": "WinnerProxy public address",
+      "service": "WinnerProxy (win / result proxy)",
+      "usage": "Public results and win-callback proxy",
+      "localHint": "direct on port 2777 locally",
+      "placeholder": "For production use a real domain, e.g. https://winner-proxy.example.com"
+    },
+    "webui": {
+      "label": "Ops panel public address",
+      "service": "Cupbearer-WebUI (this ops panel)",
+      "usage": "The panel's own public access address (public_base_url)",
+      "localHint": "template default 2771 (the verified bare-metal production port; 18081 was a stale typo, retired); for a drill environment use its actual port",
+      "placeholder": "For production use a real domain, e.g. https://maintenance.example.com"
+    }
+  },
+  "bootstrap": {
+    "policy": {
+      "skip": {
+        "name": "Skip (keep as is)",
+        "summary": "Creates no databases and changes no accounts: the databases step is left entirely alone and only the remaining steps run. Most conservative — nothing existing is touched; when no conflict is detected this choice has no effect (things are created normally)."
+      },
+      "reuse": {
+        "name": "Reuse (keep password)",
+        "summary": "Keeps the existing account's password, so you must supply its current one; after it verifies, the account is adopted into this state and the run continues. Nothing existing is changed, but you do need the current password."
+      },
+      "takeover": {
+        "name": "Take over (change password)",
+        "summary": "Changes the existing account's password to the credential generated in this run, then continues. Most destructive: anything relying on the old password loses access — choose this only when you are sure the password can be unified."
+      }
+    },
+    "policyNone": "not selected",
+    "source": {
+      "managedContainerEnv": "managed container env",
+      "bootstrapState": "this instance's state",
+      "envFile": "this instance's .env",
+      "historical": "historical instance output",
+      "none": "none"
+    },
+    "prefilledBadge": "Auto-prefilled · verified against the target",
+    "sourceLine": "Source: {{source}}",
+    "sourceWithProvenance": "Source: {{source}} — {{provenance}}",
+    "infraManaged": "Managed container",
+    "infraReused": "Adopted external",
+    "infraAbsent": "Not detected",
+    "infraHealthy": "Healthy",
+    "infraUnconfirmed": "Health unconfirmed",
+    "infraLaunch": "Bring up in one click",
+    "infraBaremetalLink": "Bare-metal track connects via: <code>{{address}}</code>",
+    "infraComposeLink": "Container track connects via: <code>{{address}}</code>",
+    "infraImage": "Image: {{image}}",
+    "infraVolume": "Data volume: {{volume}} (data survives container removal)",
+    "infraMissing": "Not available yet. \"Bring up in one click\" generates credentials, starts the container, and waits until it is truly ready; the selected deployment path connects in the matching form.",
+    "infraCredentialFound": "Credential identified · verified",
+    "loadFailed": "Unable to read initialization status",
+    "noTokenBanner": "Cupbearer has no deploy credential configured (deploy token): previews work, but one-click execution is rejected by the backend (fail-closed).",
+    "infraTitle": "Infrastructure (MySQL / Redis)",
+    "infraIntro": "Current path: {{path}}. Infrastructure is used in the connection form matching the selected path — an existing instance is adopted and reused instead of started twice; a missing one is brought up in one click and waited on until truly ready.",
+    "dbTitle": "Handling of existing databases",
+    "reprobe": "Reprobe credential prefill",
+    "dbIntro": "Before initialization, Cupbearer probes whether the target database and app account already exist and whether this run's credentials verify. The choices below only take effect when \"the app account already exists with a different password\" (for example re-initializing on this machine, or retrying after an interrupted run); when no conflict is detected everything is created normally and no choice can break anything. If a conflict is detected but no choice is made, the run fails explicitly and changes no database object.",
+    "prefillReady": "Credential prefill available",
+    "prefillFound": "Found a traceable credential for the existing account {{account}} (source: {{source}}) and verified it against the target; choosing \"Reuse\" fills it in automatically.",
+    "prefillFoundWithProvenance": "Found a traceable credential for the existing account {{account}} (source: {{source}} — {{provenance}}) and verified it against the target; choosing \"Reuse\" fills it in automatically.",
+    "skipRationale": "Why \"Skip\" is preselected: it is the only choice that touches no existing object; on a first initialization (no conflict) it has no effect and databases are created as usual — so it never blocks a newcomer, and it never makes a destructive decision for you.",
+    "existingPwdLabel": "Current password of the existing account (required for Reuse; verified first, then stored in state — never echoed back)",
+    "existingPwdPlaceholder": "Current password of the existing app account",
+    "reuseNeedsPassword": "Choosing \"Reuse\" requires the current password of the existing account",
+    "urlsTitle": "Public addresses (only you know these)",
+    "restoreDefaults": "Restore defaults (loopback + template ports)",
+    "urlsIntro": "Everything else (all secrets, databases and accounts, internal addresses, signing keys) is generated or derived automatically by the backend — nothing to fill in. The six fields below are prefilled with local defaults: loopback plus each service's default port in the config templates (source: Cupbearer deploy/.env.example and the render templates, see the wizard notes); switch them to real domains for production. Prefill only fills empty fields — your edits are never overwritten, and loopback + port is a valid local drill form.",
+    "noLocalDefault": "No local default for this one — leave it empty if not applicable, fill it in for production",
+    "localDrillPrefix": "Local drill: {{hint}}",
+    "localOnlyNote": "Loopback address for a local drill — use a real domain in production",
+    "urlRequired": "Required: clients/players must reach this public address; the service cannot start with it empty (for a local drill, keep the prefilled loopback address)",
+    "urlInvalid": "A full URL with scheme is required; locally it looks like http://127.0.0.1:2778, in production like https://armorial.example.com",
+    "advanced": "Advanced (adopt external MySQL / override defaults — usually not needed)",
+    "adminHostLabel": "MySQL admin address (fill in only when adopting an external instance; empty = 127.0.0.1)",
+    "adminPortLabel": "MySQL admin port (empty = 3306)",
+    "adminUserLabel": "MySQL admin account (empty = root)",
+    "adminPwdLabel": "MySQL admin password (required when adopting an existing instance; leave empty for auto-generate + bring up)",
+    "adminPwdPlaceholder": "Empty = generate automatically and bring it up",
+    "mysqlPortLabel": "MySQL host published port (used for probing / bring-up; empty = 3306)",
+    "redisPortLabel": "Redis host published port (used for probing / adoption; empty = 6379)",
+    "redisPwdLabel": "Redis password (fill in when adopting an external instance; managed containers generate one; leave empty if none)",
+    "redisPwdPlaceholder": "Empty = no password, or generated by the managed container",
+    "allowLaunch": "Allow bringing up managed containers when nothing is detected",
+    "allowLaunchHint": "When off, only existing instances are adopted: a missing MySQL/Redis is reported as absent instead of creating containers",
+    "derivedNote": "Defaults such as database names, app accounts, client ids, and internal addresses are derived by the backend from ecosystem conventions; to override them, call Cupbearer's /api/v1/deploy/bootstrap/run directly with the full input.",
+    "renderTitle": "Bare-metal config render output",
+    "renderIntro": "The deploy/config templates are rendered to the paths below (existing files are never overwritten). When manifests are present the backend prefills them as \"install root + config file name\"; you can also give a root directory to fill the empty rows in bulk.",
+    "rootDirLabel": "Output root directory (for bulk fill, e.g. /www/wwwroot)",
+    "fillEmpty": "Fill empty rows",
+    "outputLabel": "{{svc}} ({{file}})",
+    "outputPlaceholder": "e.g. /www/wwwroot/{{svc}}/{{file}}",
+    "preview": "Preview (no writes)",
+    "running": "Initializing…",
+    "runNow": "Initialize in one click",
+    "rerun": "Rerun (continue from breakpoint)",
+    "currentPolicy": "Current handling: {{policy}}",
+    "currentPolicyReuse": "Current handling: {{policy}} (existing password required)",
+    "fieldErrorsTitle": "These required fields are missing or invalid — fix them and try again:",
+    "fieldErrorLine": "<code>{{field}}</code>: {{message}}",
+    "planTitle": "Preview (dry-run, nothing written)",
+    "runTitle": "Initialization run {{id}}",
+    "runStateRunning": "In progress",
+    "runStateDone": "Done",
+    "runStateFailed": "Failed (rerun continues it)",
+    "generatedSecrets": "Generated secrets (fingerprints only — plaintext is never echoed)",
+    "currentSecrets": "Secrets generated so far (fingerprints)"
+  },
+  "supervisor": {
+    "banner": "The supervisor only governs managed processes: static artifacts and external dependencies (MySQL / Redis and the like) keep their own lifecycles and do not change with it (spec §Bare-metal supervisor).",
+    "selectedBadge": "Selected",
+    "pendingBadge": "Awaiting upstream artifact",
+    "selectedLine": "Selected: <strong>{{name}}</strong>. This choice is written to the draft (firstRun.supervisor), which tells the later service-selection step how to register processes.",
+    "noneSelected": "No supervisor chosen yet: pick one to continue (you can also skip — the skip is recorded).",
+    "tinyvisor": {
+      "name": "Tinyvisor",
+      "summary": "Cupbearer installs or reuses a pinned Tinyvisor, guarantees the tmux dependency and boot-time autostart, then registers and starts managed processes by project ID.",
+      "points": [
+        "Installs a pinned version when missing and verifies the controlled API is reachable",
+        "On retry, reuses the existing install and registration instead of installing again",
+        "Registration and startup are keyed by service project ID"
+      ]
+    },
+    "aapanel": {
+      "name": "BaoTa / aaPanel",
+      "summary": "Panel guard: once the plugin's self-check passes, the BaoTa panel takes over the managed processes; an empty panel must still let you continue.",
+      "points": [
+        "The plugin reads existing Go project records and validates the active executable",
+        "When the panel refuses an operation, report the project and the failed check",
+        "Assembling a project the panel has no record of is still an implementation dependency"
+      ],
+      "pending": "Distributing the BaoTa plugin ZIP (the versioned ha_service_guard artifact) and the “installed, continue” self-check entry are not implemented yet: waiting on the upstream artifact. This step only records the supervisor choice and offers no download link (there is no real artifact to point at)."
+    }
+  },
+  "services": {
+    "banner": "Service selection comes before any step that changes something: the dependency closure, external-dependency provisioning requirements, locked items, and SDK capability facts are all resolved by the backend from the manifest of the selected version — the browser never infers by name (spec §Service selection).",
+    "noSourceBanner": "The service set is resolved from a server-side manifest: the draft has neither root_manifest_path nor source_root, so the backend will refuse this resolve. Pick a source under First-run import (or fill in the server-side path) first; you can also skip this step (the skip is recorded).",
+    "resolveFailed": "Service selection resolve failed: {{error}}",
+    "blockersTitle": "Blockers ({{n}})",
+    "blockersBadge": "Must be resolved before apply",
+    "resolved": "This resolve produced {{n}} services; {{selected}} explicitly selected{{unknown}}.",
+    "unknownSdkNote": ", including {{n}} with unknown SDK capability (must be resolved before apply)",
+    "selectedTitle": "Selected for this run ({{n}})",
+    "selectedNote": "A checkbox in the list above means “add this service to this selection”; you can undo it here afterwards. Dependency-closure requirements and spec-locked items are always included by the backend and are unaffected by unchecking here.",
+    "noneSelected": "No extra services selected explicitly: this run deploys only what the dependency closure requires (Core and Armorial WebUI are locked by the spec).",
+    "remove": "Remove"
+  },
+  "network": {
+    "noSelections": "No resolved service set yet: resolve the service manifest on the Service selection step first — only then are there per-service, per-listener ports, bind addresses, public hostnames, and hosting owners to edit here.",
+    "banner": "One row per service per listener: listen port, bind address, public hostname, and hosting owner. Ports and public hostnames are editable (stored as explicit draft edits keyed by full field path); bind addresses are read-only for now. Hosting is decided per site and is independent of the process supervisor.",
+    "conflictTitle": "Conflicts detected ({{n}}) — this step cannot pass",
+    "recheckNote": "The backend validates again before apply; conflicts are surfaced here first.",
+    "footerNote": "Hosting ownership is only recorded in the draft: installing Caddy, generating routes, and reloading belong to the site-activation flow, which the backend has not implemented yet; choosing “External hosting” triggers no Caddy action at all — it just records a handoff document root / upstream address.",
+    "portDup": "Port {{port}} duplicates {{other}}: listen ports must be unique on one instance",
+    "hostDup": "Hostname {{host}} clashes with {{other}}: one public hostname can only point at one service",
+    "portNotInteger": "The port must be an integer between 1 and 65535",
+    "portOutOfRange": "The port must be between 1 and 65535",
+    "portClash": "Port {{port}} duplicates {{other}}; rejected immediately",
+    "hostClash": "Hostname {{host}} clashes with {{other}} (one public hostname can only point at one service); rejected immediately",
+    "staticBadge": "Static site",
+    "noListenerBadge": "No named listener",
+    "bind": "Binds {{bind}}",
+    "bindUnset": "(not declared in the manifest)",
+    "portLabel": "Listen port",
+    "portPlaceholder": "Unresolved",
+    "hostLabel": "Public hostname (registered per service)",
+    "hostPlaceholder": "(unset — may stay empty)",
+    "hostingLabel": "Hosting owner",
+    "hostingAria": "Hosting owner for {{key}}",
+    "fieldPaths": "Field paths: {{portPath}} · {{hostPath}} · hosting key {{hostingKey}}",
+    "noPortField": "(no listener port field)",
+    "noHostField": "(no public address field)",
+    "documentRoot": "Document root {{path}}",
+    "hosting": {
+      "none": "Unmanaged (generate no site at all)",
+      "caddy": "CB-managed Caddy (not implemented: install / routes / reload are not in place)",
+      "external": "External hosting (record address and document root for the operator to wire up)",
+      "panel": "BaoTa panel hosting (static sites point straight at the document root)"
+    }
+  },
+  "review": {
+    "banner": "A preview is data only: it installs nothing, starts nothing, writes no database, and generates no credentials. Apply is the single write action and must carry this preview's revision; as soon as the source config changes, the revision becomes invalid (spec §One settings form).",
+    "noSourceBanner": "The preview needs a server-side manifest source: the draft has neither root_manifest_path nor source_root, so the backend cannot resolve services or fields and can produce neither a preview nor a revision. Pick a source under First-run import and return here, or skip this step (the skip is recorded).",
+    "staleError": "The preview is stale: the input or the source config changed. Preview again before applying.",
+    "applyBlocked": "The backend blocked the apply: {{error}}",
+    "staleBanner": "The preview is stale: regenerate it (the button below fetches a fresh preview), then apply.",
+    "zeroChangeBanner": "Zero-change plan: this run only writes Cupbearer's own inventory and leaves running processes untouched (no installs, no restarts).",
+    "appliedTitle": "Apply result",
+    "appliedBadge": "Changes written",
+    "zeroChangeBadge": "Zero changes: inventory only, processes untouched",
+    "operationId": "Operation ID {{id}}",
+    "pendingTitle": "Actions left for the operator ({{n}})",
+    "applying": "Applying…",
+    "apply": "Apply changes",
+    "repreview": "Preview again",
+    "blockerHint": "{{n}} blocker(s) exist, so the apply button is disabled: resolve them first (go back and adjust an earlier step, or skip this step so the skip is recorded)."
+  },
+  "receipt": {
+    "noOperation": "No first-run operation ID yet: the operation record is created once “Review and apply” finishes, and only then is there a branch-specific completion receipt.",
+    "intro": "Operation ID <code>{{id}}</code>; the backend records the receipt once the branch-specific checks pass.",
+    "noReceiptTitle": "This operation has not produced a branch-specific receipt yet",
+    "backendReply": "Backend reply: {{error}}",
+    "noReceiptNote": "A preview, a dry run, an unrelated past deployment, or a single file registration does not count as a completion receipt.",
+    "deriving": "Deriving…",
+    "completeDraft": "Complete deployment",
+    "completeDraftHint": "The separate draft preselects the missing components and their required dependencies; closing the receipt does not affect services already registered.",
+    "draftCreated": "Draft created: {{id}}; {{n}} services preselected ({{added}} added)",
+    "draftStillMissing": "; still missing: {{missing}} (awaiting upstream artifacts)",
+    "noneAdded": "none",
+    "draftFailed": "Failed to create the completion draft: {{error}}",
+    "postSetup": "Post-first-run settings",
+    "postSetupHint": "Secondary entry: the spec defines the post-first-run page (pending items / services and dependencies / access and hosting / credentials and authorization / running and recovery), but it is not implemented yet; only the entry point and the back navigation live here."
+  },
+  "discovery": {
+    "title": "Discovered deployment directories",
+    "intro": "Scan depth comes from discovery.depth in the deployment root's deploy-manifest.yaml (default 1); .env files are not read and no process is taken over.",
+    "rescan": "Rescan",
+    "noCandidates": "No candidate directories found. Make sure Cupbearer configures orchestration.deployment_roots and restart the service.",
+    "truncated": "{{root}}: the directory count hit the scan limit and the results were truncated; narrow the deployment root scope and retry.",
+    "rootSummary": "Scan depth {{depth}} level(s); found {{n}} deploy-manifest.yaml file(s). Only valid manual/aapanel read-only manifests are imported.",
+    "importManifestsBtn": "Import available manifests ({{n}}/{{total}})",
+    "imported": "Imported",
+    "manifestBatch": "Batch from manifest",
+    "importable": "Importable",
+    "needsReview": "Needs review",
+    "currentConfig": "Current config · {{config}}",
+    "httpPort": "HTTP port {{port}}",
+    "httpPortWithOrigin": "HTTP port {{port}} · {{origin}}",
+    "adoptBtn": "Adopt with current config",
+    "noHealth": "No health endpoint probed — verify it and fill it in manually.",
+    "projectLabel": "Project name",
+    "displayNameLabel": "Display name",
+    "managerFieldLabel": "Read-only manager",
+    "managerManual": "manual (managed by hand)",
+    "managerAapanel": "aapanel (managed by the panel)",
+    "httpPortLabel": "HTTP port",
+    "healthPathLabel": "Health path",
+    "expectedStatusLabel": "Expected status",
+    "importBtn": "Import the {{n}} selected",
+    "fillRequired": "Complete the project name, display name, port, and health path for the selected projects before importing.",
+    "importedNotice": "Imported {{n}} project(s); manifests are stored in Cupbearer's state directory. Service directories and processes were left untouched.",
+    "adoptedNotice": "Registered {{name}} using its existing configuration.",
+    "manifestImportedNotice": "Batch-imported {{n}} read-only project(s) from deploy-manifest.yaml{{skipped}}. Original service directories and processes were untouched.",
+    "skippedSuffix": ", skipping {{n}} unsafe or invalid manifest(s): {{items}}",
+    "skippedItem": "{{name}} ({{reason}})"
+  }
+}

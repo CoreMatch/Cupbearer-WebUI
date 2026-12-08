@@ -15,6 +15,7 @@
 //   serving the WebUI / §One settings form / §Completion and acceptance。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Field, Inset, Input, Panel, Select, Spinner } from "@ha/ui";
 import { api, ApiError } from "../api";
 import { PreviewPanel, ReceiptView, ServiceSelectionList, LedgerView } from "../firstrun";
@@ -30,6 +31,13 @@ import type {
   SelectionResolveResult,
   ServiceSelection,
 } from "../api";
+
+// 校验/冲突信息以「词条 key + 参数」的形式存放，渲染时才取词：
+// 这样切换语言后已经显示的报错也会跟着变。
+type Issue = { key: string; params?: Record<string, string | number> };
+
+// 审查步骤的错误既可能是本端词条，也可能是后端原文（text 直通，不翻译）。
+type Msg = { key?: string; params?: Record<string, string | number>; text?: string };
 
 // ---------------------------------------------------------------------------
 // 公共小工具
@@ -68,49 +76,24 @@ export type SupervisorStepProps = {
   disabled?: boolean;
 };
 
-type SupervisorOption = {
-  id: string;
-  name: string;
-  summary: string;
-  points: string[];
-  pending?: string;
-};
-
-const SUPERVISORS: SupervisorOption[] = [
-  {
-    id: "tinyvisor",
-    name: "Tinyvisor",
-    summary: "由 Cupbearer 安装或复用固定版本的 Tinyvisor，保证 tmux 依赖与开机自启，再按项目 ID 注册并启动被托管的进程。",
-    points: [
-      "缺失时安装固定版本并校验受控 API 可达",
-      "重试复用既有安装与注册，不重复安装",
-      "注册与启动按服务项目 ID 进行",
-    ],
-  },
-  {
-    id: "aapanel",
-    name: "宝塔 / aaPanel",
-    summary: "面板守卫：插件自检通过后由宝塔面板接管被托管的进程；空面板也要能继续。",
-    points: [
-      "插件读取既有 Go 项目记录并校验活动可执行文件",
-      "面板拒绝某个操作时，要报出项目与失败检查",
-      "缺失面板记录的装配仍是一个实现依赖",
-    ],
-    pending:
-      "宝塔插件 ZIP（ha_service_guard 的版本化产物）的分发与「已安装，继续」自检入口尚未实现：待上游产物就绪。本步骤只登记主管器选择，不提供下载链接（当前没有可指的真实产物）。",
-  },
+// 选项名称、摘要、要点、待实现说明都放在 wizard 命名空间的
+// supervisor.<id>.* 下，渲染时即时取词（见 state.ts 里同样的理由）。
+const SUPERVISOR_OPTIONS: { id: string; pending: boolean }[] = [
+  { id: "tinyvisor", pending: false },
+  { id: "aapanel", pending: true },
 ];
 
 export function SupervisorStep({ value, onChoose, disabled = false }: SupervisorStepProps) {
+  const { t } = useTranslation("wizard");
+  const nameOf = (id: string) => (id === "aapanel" ? t("supervisor.aapanel.name") : t("supervisor.tinyvisor.name"));
   return (
     <div className="space-y-4">
-      <Banner tone="info">
-        主管器只作用于被托管的进程：静态产物与外部依赖（MySQL / Redis 等）各走自己的生命周期，不随主管器切换（规格 §Bare-metal supervisor）。
-      </Banner>
+      <Banner tone="info">{t("supervisor.banner")}</Banner>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {SUPERVISORS.map((option) => {
+        {SUPERVISOR_OPTIONS.map((option) => {
           const selected = value === option.id;
+          const points = t(`supervisor.${option.id}.points`, { returnObjects: true }) as unknown as string[];
           return (
             <Panel
               key={option.id}
@@ -137,21 +120,21 @@ export function SupervisorStep({ value, onChoose, disabled = false }: Supervisor
                     selected ? "border-accent bg-accent" : "border-edge-strong"
                   }`}
                 />
-                <span className="text-lg font-bold text-ink">{option.name}</span>
-                {selected ? <Badge tone="accent">已选择</Badge> : null}
-                {option.pending ? <Badge tone="warn">待上游产物就绪</Badge> : null}
+                <span className="text-lg font-bold text-ink">{t(`supervisor.${option.id}.name`)}</span>
+                {selected ? <Badge tone="accent">{t("supervisor.selectedBadge")}</Badge> : null}
+                {option.pending ? <Badge tone="warn">{t("supervisor.pendingBadge")}</Badge> : null}
               </div>
-              <p className="mb-3 text-base leading-relaxed text-ink-muted">{option.summary}</p>
+              <p className="mb-3 text-base leading-relaxed text-ink-muted">{t(`supervisor.${option.id}.summary`)}</p>
               <Inset className="px-4 py-3">
                 <ul className="list-disc space-y-1 pl-5 text-sm text-ink-muted">
-                  {option.points.map((point) => (
+                  {points.map((point) => (
                     <li key={point}>{point}</li>
                   ))}
                 </ul>
               </Inset>
               {option.pending ? (
                 <p className="mt-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
-                  {option.pending}
+                  {t(`supervisor.${option.id}.pending`)}
                 </p>
               ) : null}
             </Panel>
@@ -161,11 +144,15 @@ export function SupervisorStep({ value, onChoose, disabled = false }: Supervisor
 
       {value ? (
         <p className="text-sm text-ink-muted">
-          已选择：<span className="font-semibold text-ink">{value === "aapanel" ? "宝塔 / aaPanel" : "Tinyvisor"}</span>。
-          这个选择会写入草稿（firstRun.supervisor），后面的服务选择才知道按什么注册进程。
+          <Trans
+            ns="wizard"
+            i18nKey="supervisor.selectedLine"
+            values={{ name: nameOf(value) }}
+            components={{ strong: <span className="font-semibold text-ink" /> }}
+          />
         </p>
       ) : (
-        <p className="text-sm text-ink-faint">尚未选择主管器：选定后才能继续（也可以跳过，跳过会留痕）。</p>
+        <p className="text-sm text-ink-faint">{t("supervisor.noneSelected")}</p>
       )}
     </div>
   );
@@ -198,6 +185,7 @@ export function ServicesStep({
   onResolved,
   disabled = false,
 }: ServicesStepProps) {
+  const { t } = useTranslation("wizard");
   const [result, setResult] = useState<SelectionResolveResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -279,23 +267,19 @@ export function ServicesStep({
 
   return (
     <div className="space-y-4">
-      <Banner tone="info">
-        服务选择排在任何会改动的步骤之前：依赖闭包、外部依赖的供应要求、锁定项与 SDK 能力事实都由后端从所选版本的清单解析，浏览器端不按名称推断（规格 §Service selection）。
-      </Banner>
+      <Banner tone="info">{t("services.banner")}</Banner>
 
       {!rootManifestPath.trim() && !sourceRoot.trim() ? (
-        <Banner tone="warn">
-          服务集合要从服务器侧的清单解析：目前草稿里既没有 root_manifest_path 也没有 source_root，后端会拒绝这次解析。请先在「开荒导入」里选定来源（或填好服务器侧路径），也可以跳过本步（跳过会留痕）。
-        </Banner>
+        <Banner tone="warn">{t("services.noSourceBanner")}</Banner>
       ) : null}
 
-      {error ? <Banner tone="danger">服务选择解析失败：{error}</Banner> : null}
+      {error ? <Banner tone="danger">{t("services.resolveFailed", { error })}</Banner> : null}
 
       {blockers.length > 0 ? (
         <div className="rounded-lg border border-danger/40 bg-danger/10 px-5 py-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-danger">阻断项（{blockers.length}）</h3>
-            <Badge tone="danger">应用前必须解决</Badge>
+            <h3 className="text-base font-bold text-danger">{t("services.blockersTitle", { n: blockers.length })}</h3>
+            <Badge tone="danger">{t("services.blockersBadge")}</Badge>
           </div>
           <ul className="mt-2 space-y-1">
             {blockers.map((blocker, index) => (
@@ -313,23 +297,21 @@ export function ServicesStep({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink-muted">
-              本次解析出 {selections.length} 个服务；已显式勾选 {selectedProjects.length} 个
-              {unknownSdk.length > 0 ? `；其中 ${unknownSdk.length} 个服务的 SDK 能力未知（应用前必须解决）` : ""}。
+              {t("services.resolved", {
+                n: selections.length,
+                selected: selectedProjects.length,
+                unknown: unknownSdk.length > 0 ? t("services.unknownSdkNote", { n: unknownSdk.length }) : "",
+              })}
             </p>
           </div>
 
           <ServiceSelectionList selections={selections} onToggle={handleToggle} />
 
           <Panel className="px-5 py-5">
-            <h3 className="text-base font-bold text-ink">本次已选（{selectedProjects.length}）</h3>
-            <p className="mt-2 text-sm text-ink-muted">
-              上方清单里的勾选框表示「把这个服务加入本次选择」；加入之后可以在这里取消。
-              依赖闭包必需项与规格锁定项由后端始终纳入，不受这里的取消影响。
-            </p>
+            <h3 className="text-base font-bold text-ink">{t("services.selectedTitle", { n: selectedProjects.length })}</h3>
+            <p className="mt-2 text-sm text-ink-muted">{t("services.selectedNote")}</p>
             {selectedProjects.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-faint">
-                尚未显式勾选额外服务：本次只会部署依赖闭包里的必需项（Core 与 Armorial WebUI 被规格锁定）。
-              </p>
+              <p className="mt-3 text-sm text-ink-faint">{t("services.noneSelected")}</p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
                 {selectedProjects.map((project) => (
@@ -344,7 +326,7 @@ export function ServicesStep({
                         onSelectedRef.current(current.filter((item) => item !== project));
                       }}
                     >
-                      取消
+                      {t("services.remove")}
                     </Button>
                   </span>
                 ))}
@@ -399,12 +381,13 @@ type NetworkRow = {
   owner: HostingOwner;
 };
 
-const HOSTING_OPTIONS: { value: HostingOwner; label: string }[] = [
-  { value: "none", label: "未托管（不生成任何站点）" },
-  { value: "caddy", label: "CB 托管 Caddy（待实现：安装 / 路由 / reload 尚未落地）" },
-  { value: "external", label: "外部托管（记录地址与文档根，交给操作员接入）" },
-  { value: "panel", label: "宝塔面板托管（静态站直接指向文档根）" },
-];
+// 托管归属选项的标签放在 network.hosting.<value> 下，渲染时取词。
+const HOSTING_OWNERS: HostingOwner[] = ["none", "caddy", "external", "panel"];
+
+// 行的人类可读标识：有命名监听器时带上监听器名。
+function rowLabel(row: NetworkRow): string {
+  return row.listener ? `${row.project}/${row.listener.name}` : row.project;
+}
 
 export function NetworkStep({
   selections,
@@ -415,6 +398,10 @@ export function NetworkStep({
   onValidityChange,
   disabled = false,
 }: NetworkStepProps) {
+  const { t } = useTranslation("wizard");
+  // i18next 的类型不接受 undefined 的 options，这里统一兜成空对象。
+  const say = (issue: Issue) => t(issue.key, issue.params ?? {});
+
   const rows = useMemo<NetworkRow[]>(() => {
     const out: NetworkRow[] = [];
     for (const selection of selections) {
@@ -459,17 +446,14 @@ export function NetworkStep({
   // 冲突检测：端口全局唯一；公开主机名不能跨服务重复。
   // （后端在应用前还会再校验一次，这里是"当场"提示。）
   const conflicts = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, Issue>();
     const byPort = new Map<number, NetworkRow>();
     for (const row of rows) {
       if (row.port === null) continue;
       const previous = byPort.get(row.port);
       if (previous) {
-        map.set(
-          previous.key,
-          `端口 ${row.port} 与 ${row.project}/${previous.listener?.name ?? ""} 重复：同一实例上监听端口不能重复`,
-        );
-        map.set(row.key, `端口 ${row.port} 与 ${previous.project}/${previous.listener?.name ?? ""} 重复：同一实例上监听端口不能重复`);
+        map.set(previous.key, { key: "network.portDup", params: { port: row.port, other: rowLabel(row) } });
+        map.set(row.key, { key: "network.portDup", params: { port: row.port, other: rowLabel(previous) } });
       } else {
         byPort.set(row.port, row);
       }
@@ -480,8 +464,8 @@ export function NetworkStep({
       if (!host) continue;
       const previous = byHost.get(host);
       if (previous && previous.project !== row.project) {
-        map.set(previous.key, `主机名 ${row.hostnameText} 与 ${row.project} 冲突：一个公开主机名只能指向一个服务`);
-        map.set(row.key, `主机名 ${row.hostnameText} 与 ${previous.project} 冲突：一个公开主机名只能指向一个服务`);
+        map.set(previous.key, { key: "network.hostDup", params: { host: row.hostnameText, other: row.project } });
+        map.set(row.key, { key: "network.hostDup", params: { host: row.hostnameText, other: previous.project } });
       } else if (!previous) {
         byHost.set(host, row);
       }
@@ -499,22 +483,22 @@ export function NetworkStep({
     onValidityRef.current?.(valid);
   }, [valid]);
 
-  function validatePort(rowKey: string, text: string): string | null {
+  function validatePort(rowKey: string, text: string): Issue | null {
     if (!/^\d+$/.test(text.trim())) {
-      return "端口必须是 1–65535 的整数";
+      return { key: "network.portNotInteger" };
     }
     const port = Number(text.trim());
     if (port < 1 || port > 65535) {
-      return "端口必须在 1–65535 之间";
+      return { key: "network.portOutOfRange" };
     }
     const clash = rows.find((row) => row.key !== rowKey && row.port === port);
     if (clash) {
-      return `端口 ${port} 与 ${clash.project}/${clash.listener?.name ?? ""} 重复，已当场拒绝`;
+      return { key: "network.portClash", params: { port, other: rowLabel(clash) } };
     }
     return null;
   }
 
-  function validateHostname(row: NetworkRow, text: string): string | null {
+  function validateHostname(row: NetworkRow, text: string): Issue | null {
     const host = text.trim().toLowerCase();
     if (!host) return null; // 清空可选域名是一个明确的操作
     const clash = rows.find(
@@ -524,36 +508,32 @@ export function NetworkStep({
         other.hostnameText.trim().toLowerCase() === host,
     );
     if (clash) {
-      return `主机名 ${text.trim()} 与 ${clash.project} 冲突（一个公开主机名只能指向一个服务），已当场拒绝`;
+      return { key: "network.hostClash", params: { host: text.trim(), other: clash.project } };
     }
     return null;
   }
 
   if (selections.length === 0) {
     return (
-      <Panel className="px-5 py-6 text-sm text-ink-muted">
-        还没有解析出的服务集合：请先在「服务选择」步骤解析服务清单，这里才有逐服务逐监听器的端口、绑定地址、公开主机名与托管归属可改。
-      </Panel>
+      <Panel className="px-5 py-6 text-sm text-ink-muted">{t("network.noSelections")}</Panel>
     );
   }
 
   return (
     <div className="space-y-4">
-      <Banner tone="info">
-        逐服务逐监听器一行：监听端口、绑定地址、公开主机名与托管归属。端口与公开主机名可以改（写进草稿的显式编辑，键是字段完整路径）；绑定地址当前只读展示。托管按站点决定，与进程主管器相互独立。
-      </Banner>
+      <Banner tone="info">{t("network.banner")}</Banner>
 
       {conflicts.size > 0 ? (
         <Banner tone="danger">
-          <div className="font-semibold">存在冲突（{conflicts.size}），本步不能通过</div>
+          <div className="font-semibold">{t("network.conflictTitle", { n: conflicts.size })}</div>
           <ul className="mt-2 space-y-1">
             {[...conflicts.entries()].map(([key, message]) => (
               <li key={key} className="break-words text-sm">
-                {message}
+                {say(message)}
               </li>
             ))}
           </ul>
-          <div className="mt-2 text-sm">后端在应用前还会再校验一次；这里先把冲突当场挑出来。</div>
+          <div className="mt-2 text-sm">{t("network.recheckNote")}</div>
         </Banner>
       ) : null}
 
@@ -572,21 +552,19 @@ export function NetworkStep({
         ))}
       </div>
 
-      <p className="text-sm text-ink-faint">
-        托管归属只登记在草稿里：Caddy 的安装、路由生成与 reload 属于站点激活流程，后端当前尚未实现（待实现）；选择「外部托管」不会触发任何 Caddy 动作，只给出可交接的文档根 / 上游地址。
-      </p>
+      <p className="text-sm text-ink-faint">{t("network.footerNote")}</p>
     </div>
   );
 }
 
 type NetworkRowEditorProps = {
   row: NetworkRow;
-  conflict?: string;
+  conflict?: Issue;
   disabled: boolean;
   onEditChange: (path: string, value: string) => void;
   onHostingChange: (key: string, owner: HostingOwner) => void;
-  validatePort: (text: string) => string | null;
-  validateHostname: (text: string) => string | null;
+  validatePort: (text: string) => Issue | null;
+  validateHostname: (text: string) => Issue | null;
 };
 
 function NetworkRowEditor({
@@ -598,10 +576,13 @@ function NetworkRowEditor({
   validatePort,
   validateHostname,
 }: NetworkRowEditorProps) {
+  const { t } = useTranslation("wizard");
+  const say = (issue: Issue) => t(issue.key, issue.params ?? {});
+
   const [pendingPort, setPendingPort] = useState<string | null>(null);
   const [pendingHost, setPendingHost] = useState<string | null>(null);
-  const [portError, setPortError] = useState<string | null>(null);
-  const [hostError, setHostError] = useState<string | null>(null);
+  const [portError, setPortError] = useState<Issue | null>(null);
+  const [hostError, setHostError] = useState<Issue | null>(null);
 
   const portId = `net-port-${row.key}`;
   const hostId = `net-host-${row.key}`;
@@ -652,24 +633,26 @@ function NetworkRowEditor({
         {row.listener ? (
           <>
             <span className="font-mono text-sm text-ink-muted">/ {row.listener.name}</span>
-            {row.listener.static ? <Badge tone="info">静态站点</Badge> : null}
+            {row.listener.static ? <Badge tone="info">{t("network.staticBadge")}</Badge> : null}
           </>
         ) : (
-          <Badge tone="neutral">无命名监听器</Badge>
+          <Badge tone="neutral">{t("network.noListenerBadge")}</Badge>
         )}
         <span className="text-sm text-ink-faint">
-          绑定 {row.listener?.bind || "（清单未声明）"}
+          {t("network.bind", {
+            bind: row.listener?.bind || t("network.bindUnset"),
+          })}
         </span>
       </div>
 
       <div className="mt-3 grid gap-3 md:grid-cols-3">
-        <Field label="监听端口">
+        <Field label={t("network.portLabel")}>
           <Input
             id={portId}
             value={portValue}
             inputMode="numeric"
             disabled={disabled || !row.portPath}
-            placeholder="未解析"
+            placeholder={t("network.portPlaceholder")}
             onChange={(event) => {
               const text = event.target.value.replace(/[^\d]/g, "");
               setPendingPort(text);
@@ -678,12 +661,12 @@ function NetworkRowEditor({
           />
         </Field>
 
-        <Field label="公开主机名（按服务登记）">
+        <Field label={t("network.hostLabel")}>
           <Input
             id={hostId}
             value={hostValue}
             disabled={disabled || !row.hostnamePath}
-            placeholder="（未设置，可留空）"
+            placeholder={t("network.hostPlaceholder")}
             onChange={(event) => {
               const text = event.target.value;
               setPendingHost(text);
@@ -692,28 +675,37 @@ function NetworkRowEditor({
           />
         </Field>
 
-        <Field label="托管归属">
+        <Field label={t("network.hostingLabel")}>
           <Select
             value={row.owner}
             disabled={disabled}
-            ariaLabel={`${row.key} 的托管归属`}
-            options={HOSTING_OPTIONS}
+            ariaLabel={t("network.hostingAria", { key: row.key })}
+            options={HOSTING_OWNERS.map((owner) => ({
+              value: owner,
+              label: t(`network.hosting.${owner}`, { defaultValue: owner }),
+            }))}
             onValueChange={(value) => onHostingChange(row.hostingKey, value as HostingOwner)}
           />
         </Field>
       </div>
 
       <p className="mt-2 break-all font-mono text-xs text-ink-faint">
-        字段路径：{row.portPath ?? "（无监听器端口字段）"} · {row.hostnamePath ?? "（无公开地址字段）"} · 托管键 {row.hostingKey}
+        {t("network.fieldPaths", {
+          portPath: row.portPath ?? t("network.noPortField"),
+          hostPath: row.hostnamePath ?? t("network.noHostField"),
+          hostingKey: row.hostingKey,
+        })}
       </p>
 
       {row.listener?.document_root ? (
-        <p className="mt-1 break-all font-mono text-xs text-ink-faint">文档根 {row.listener.document_root}</p>
+        <p className="mt-1 break-all font-mono text-xs text-ink-faint">{t("network.documentRoot", { path: row.listener.document_root })}</p>
       ) : null}
 
-      {portError ? <p className="mt-2 text-sm text-danger">{portError}</p> : null}
-      {hostError ? <p className="mt-2 text-sm text-danger">{hostError}</p> : null}
-      {conflict && !portError && !hostError ? <p className="mt-2 text-sm text-danger">{conflict}</p> : null}
+      {portError ? <p className="mt-2 text-sm text-danger">{say(portError)}</p> : null}
+      {hostError ? <p className="mt-2 text-sm text-danger">{say(hostError)}</p> : null}
+      {conflict && !portError && !hostError ? (
+        <p className="mt-2 text-sm text-danger">{say(conflict)}</p>
+      ) : null}
     </Inset>
   );
 }
@@ -760,10 +752,11 @@ export function ReviewStep({
   onApplied,
   disabled = false,
 }: ReviewStepProps) {
+  const { t } = useTranslation("wizard");
   const [plan, setPlan] = useState<PreviewPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Msg | null>(null);
   const [stale, setStale] = useState(false);
   const [applied, setApplied] = useState<ApplyResult | null>(null);
 
@@ -808,7 +801,7 @@ export function ReviewStep({
         .catch((err) => {
           if (cancelled) return;
           setPlan(null);
-          setError(failureMessage(err));
+          setError({ text: failureMessage(err) });
           onPreviewRef.current?.(null);
         })
         .finally(() => {
@@ -875,15 +868,15 @@ export function ReviewStep({
         setStale(true);
         setPlan(null);
         setApplied(null);
-        setError("预览已失效：输入或源配置已经变化，请重新预览后再应用。");
+        setError({ key: "review.staleError" });
         onPreviewRef.current?.(null);
       } else if (err instanceof ApiError && err.failure.status === 409) {
         // 同样是 409，但后端给的是 settings_blocked：应用时重新校验又发现了
         // 阻断项。这不是预览失效，预览仍然有效，必须先解决阻断项。
         setStale(false);
-        setError(`应用被后端拦下：${failureMessage(err)}`);
+        setError({ key: "review.applyBlocked", params: { error: failureMessage(err) } });
       } else {
-        setError(failureMessage(err));
+        setError({ text: failureMessage(err) });
       }
     } finally {
       setApplying(false);
@@ -895,26 +888,16 @@ export function ReviewStep({
 
   return (
     <div className="space-y-4">
-      <Banner tone="info">
-        预览只是数据：不安装软件、不启动服务、不写数据库、不生成凭据。应用是唯一的写动作，它必须回带本次预览的修订号；源配置一变，修订号即失效（规格 §One settings form）。
-      </Banner>
+      <Banner tone="info">{t("review.banner")}</Banner>
 
       {!rootManifestPath.trim() && !sourceRoot.trim() ? (
-        <Banner tone="warn">
-          预览需要服务器侧的清单来源：草稿里既没有 root_manifest_path 也没有 source_root，后端无法解析服务与字段，也就给不出预览与修订号。请先在「开荒导入」里选定来源再回到本步，或跳过本步（跳过会留痕）。
-        </Banner>
+        <Banner tone="warn">{t("review.noSourceBanner")}</Banner>
       ) : null}
 
-      {error ? <Banner tone="danger">{error}</Banner> : null}
-      {stale ? (
-        <Banner tone="warn">预览已失效：请重新生成预览（下方按钮会重新取一次预览），再应用。</Banner>
-      ) : null}
+      {error ? <Banner tone="danger">{error.key ? t(error.key, error.params ?? {}) : error.text}</Banner> : null}
+      {stale ? <Banner tone="warn">{t("review.staleBanner")}</Banner> : null}
 
-      {zeroChange ? (
-        <Banner tone="info">
-          零变更计划：这次只写 Cupbearer 自己的清单，不动运行中的进程（不会安装软件、不会重启服务）。
-        </Banner>
-      ) : null}
+      {zeroChange ? <Banner tone="info">{t("review.zeroChangeBanner")}</Banner> : null}
 
       {busy && !plan ? <Spinner size={20} /> : null}
 
@@ -922,14 +905,14 @@ export function ReviewStep({
 
       {applied ? (
         <Panel className="px-5 py-5">
-          <h3 className="text-base font-bold text-ink">应用结果</h3>
+          <h3 className="text-base font-bold text-ink">{t("review.appliedTitle")}</h3>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Badge tone={applied.applied ? "ok" : "info"}>
-              {applied.applied ? "已写入变更" : "零变更：只写清单，不动运行进程"}
+              {applied.applied ? t("review.appliedBadge") : t("review.zeroChangeBadge")}
             </Badge>
             {applied.inventory_only ? <Badge tone="info">inventory_only</Badge> : null}
             {applied.operation_id ? (
-              <span className="break-all font-mono text-sm text-ink-muted">操作 ID {applied.operation_id}</span>
+              <span className="break-all font-mono text-sm text-ink-muted">{t("review.operationId", { id: applied.operation_id })}</span>
             ) : null}
           </div>
           {applied.written_files && applied.written_files.length > 0 ? (
@@ -943,7 +926,7 @@ export function ReviewStep({
           ) : null}
           {applied.pending_actions && applied.pending_actions.length > 0 ? (
             <div className="mt-3 text-sm text-warn">
-              <div className="font-semibold">需要操作员手工完成的动作（{applied.pending_actions.length}）</div>
+              <div className="font-semibold">{t("review.pendingTitle", { n: applied.pending_actions.length })}</div>
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 {applied.pending_actions.map((action) => (
                   <li key={action}>{action}</li>
@@ -960,7 +943,7 @@ export function ReviewStep({
           disabled={disabled || applying || !plan || blockers.length > 0}
           onClick={() => void apply()}
         >
-          {applying ? "应用中…" : "应用变更"}
+          {applying ? t("review.applying") : t("review.apply")}
         </Button>
         <Button variant="outline" disabled={busy || applying} onClick={() => {
           setBusy(true);
@@ -977,21 +960,19 @@ export function ReviewStep({
             .catch((err) => {
               if (!mountedRef.current) return;
               setPlan(null);
-              setError(failureMessage(err));
+              setError({ text: failureMessage(err) });
               onPreviewRef.current?.(null);
             })
             .finally(() => {
               if (mountedRef.current) setBusy(false);
             });
         }}>
-          重新预览
+          {t("review.repreview")}
         </Button>
       </div>
 
       {blockers.length > 0 ? (
-        <p className="text-sm text-danger">
-          存在 {blockers.length} 条阻断项，应用按钮已禁用：阻断项必须先解决（回到前面的步骤调整，或跳过本步留痕）。
-        </p>
+        <p className="text-sm text-danger">{t("review.blockerHint", { n: blockers.length })}</p>
       ) : null}
     </div>
   );
@@ -1012,12 +993,15 @@ export type ReceiptStepProps = {
   onCompleteDraft?: (draftOperationId: string) => void;
 };
 
+type DraftInfo = { id: string; n: number; added: string; stillMissing: string };
+
 export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onCompleteDraft }: ReceiptStepProps) {
+  const { t } = useTranslation("wizard");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
-  const [draftInfo, setDraftInfo] = useState<string | null>(null);
+  const [draftInfo, setDraftInfo] = useState<DraftInfo | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerData | null>(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
@@ -1102,16 +1086,19 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onComplet
 
   if (!operationId) {
     return (
-      <Panel className="px-5 py-6 text-sm text-ink-muted">
-        还没有开荒操作 ID：完成「审查并应用」后才会创建操作记录，那时才有分支特定的完成回执。
-      </Panel>
+      <Panel className="px-5 py-6 text-sm text-ink-muted">{t("receipt.noOperation")}</Panel>
     );
   }
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-muted">
-        操作 ID <span className="font-mono text-ink">{operationId}</span>；回执由后端在分支特定的检查通过后登记。
+        <Trans
+          ns="wizard"
+          i18nKey="receipt.intro"
+          values={{ id: operationId }}
+          components={{ code: <span className="font-mono text-ink" /> }}
+        />
       </p>
 
       {busy && !receipt ? <Spinner size={20} /> : null}
@@ -1131,10 +1118,8 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onComplet
         />
       ) : (
         <Banner tone="warn">
-          <div className="font-semibold">该操作尚未产生分支特定回执</div>
-          <div className="mt-1">
-            {error ? `后端回复：${error}` : "预览、dry run、历史上无关的部署或单个文件登记都不构成完成回执。"}
-          </div>
+          <div className="font-semibold">{t("receipt.noReceiptTitle")}</div>
+          <div className="mt-1">{error ? t("receipt.backendReply", { error }) : t("receipt.noReceiptNote")}</div>
         </Banner>
       )}
 
@@ -1149,36 +1134,38 @@ export function ReceiptStep({ operationId, onOpenPostSetup, onReceipt, onComplet
               api
                 .createCompleteDraft(receipt.operation_id, (receipt.missing_components ?? []).map((gap) => gap.project))
                 .then((draft) => {
-                  setDraftInfo(
-                    `草稿已创建：${draft.operation.id}；预选 ${draft.projects.length} 项（新增 ${draft.added.join("、") || "无"}）` +
-                      (draft.still_missing.length ? `；仍缺：${draft.still_missing.join("、")}（待上游产物就绪）` : ""),
-                  );
+                  setDraftInfo({
+                    id: draft.operation.id,
+                    n: draft.projects.length,
+                    added: draft.added.join("、") || t("receipt.noneAdded"),
+                    stillMissing: draft.still_missing.join("、"),
+                  });
                   onCompleteDraft?.(draft.operation.id);
                 })
                 .catch((err: unknown) => setDraftError(failureMessage(err)))
                 .finally(() => setDraftBusy(false));
             }}
           >
-            {draftBusy ? "派生中…" : "补齐部署"}
+            {draftBusy ? t("receipt.deriving") : t("receipt.completeDraft")}
           </Button>
-          <span className="text-sm text-ink-faint">
-            独立草稿预选缺失组件与其必需依赖；关闭回执不影响已登记的服务。
-          </span>
+          <span className="text-sm text-ink-faint">{t("receipt.completeDraftHint")}</span>
         </div>
       ) : null}
-      {draftInfo ? <p className="text-sm text-ink-muted">{draftInfo}</p> : null}
-      {draftError ? <p className="text-sm text-warn">补齐部署草稿创建失败：{draftError}</p> : null}
+      {draftInfo ? (
+        <p className="text-sm text-ink-muted">
+          {t("receipt.draftCreated", { id: draftInfo.id, n: draftInfo.n, added: draftInfo.added })}
+          {draftInfo.stillMissing ? t("receipt.draftStillMissing", { missing: draftInfo.stillMissing }) : ""}
+        </p>
+      ) : null}
+      {draftError ? <p className="text-sm text-warn">{t("receipt.draftFailed", { error: draftError })}</p> : null}
 
       <LedgerView ledger={ledger} busy={ledgerBusy} error={ledgerError} onRetry={retryStep} retrying={retryingStep} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" onClick={() => onOpenPostSetup?.()}>
-          开荒后设置
+          {t("receipt.postSetup")}
         </Button>
-        <span className="text-sm text-ink-faint">
-          次要入口：规格已给出「开荒后设置」的设计（待处理事项 / 服务与依赖 / 访问与托管 / 凭据与授权 / 运行与恢复），
-          该页面尚未实现；此处只保留入口与返回导航。
-        </span>
+        <span className="text-sm text-ink-faint">{t("receipt.postSetupHint")}</span>
       </div>
     </div>
   );

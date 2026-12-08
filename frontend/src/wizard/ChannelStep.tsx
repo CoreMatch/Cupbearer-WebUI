@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Inset, Panel } from "@ha/ui";
 import { api, ApiError } from "../api";
 import type { DeployPath, ReleaseChannel } from "./state";
@@ -12,32 +13,7 @@ import type { DeployPath, ReleaseChannel } from "./state";
 //   - Docker/容器路径不使用 Grail 渠道（产物走镜像）：容器链路下
 //     candidate/ci 置灰，通道锁定为 Release。
 
-const CHANNELS: { id: ReleaseChannel; name: string; summary: string; points: string[] }[] = [
-  {
-    id: "default",
-    name: "默认（各项目清单声明）",
-    summary: "不覆盖：每个项目沿用自家 deploy-manifest.yaml 里声明的 Grail 渠道。",
-    points: ["保持清单原语义", "适合各项目渠道需求不一致的日常形态"],
-  },
-  {
-    id: "release",
-    name: "Release",
-    summary: "全局覆盖为正式发布产物。",
-    points: ["所有 Grail 取件项目统一走正式渠道", "容器路径唯一允许的通道"],
-  },
-  {
-    id: "candidate",
-    name: "Candidate",
-    summary: "全局覆盖为候选（预发布）产物。",
-    points: ["用于批量试用候选版本", "仅裸金属 Grail 链路可用"],
-  },
-  {
-    id: "ci",
-    name: "CI",
-    summary: "全局覆盖为最新 CI 构建产物。",
-    points: ["用于联调排障，随时可能不稳定", "仅裸金属 Grail 链路可用"],
-  },
-];
+const CHANNEL_OPTIONS: ReleaseChannel[] = ["default", "release", "candidate", "ci"];
 
 function failureMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -57,6 +33,7 @@ export default function ChannelStep({
   onChoose: (channel: ReleaseChannel) => void;
   onSaved: (saved: boolean) => void;
 }) {
+  const { t } = useTranslation("wizard");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<ReleaseChannel | null>(null);
@@ -101,22 +78,16 @@ export default function ChannelStep({
 
   return (
     <div className="space-y-4">
-      <Banner tone="info">
-        在首次设置时选择全局发布通道，之后可在工作台的「设置」中修改。修改会在下次部署时影响所有通过 Grail 取件的项目。
-      </Banner>
-      {containerLocked ? (
-        <Banner tone="warn">
-          Docker 通道仅限 Release：容器路径的产物是镜像引用，不使用 Grail 渠道；
-          本向导在容器链路下将发布通道锁定为 Release，Candidate/CI 不可选。
-        </Banner>
-      ) : null}
+      <Banner tone="info">{t("channel.banner")}</Banner>
+      {containerLocked ? <Banner tone="warn">{t("channel.containerLockedBanner")}</Banner> : null}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {CHANNELS.map((option) => {
-          const disabled = containerLocked && option.id !== "release";
-          const selected = channel === option.id && !disabled;
+        {CHANNEL_OPTIONS.map((id) => {
+          const disabled = containerLocked && id !== "release";
+          const selected = channel === id && !disabled;
+          const points = t(`channel.${id}.points`, { returnObjects: true }) as unknown as string[];
           return (
             <Panel
-              key={option.id}
+              key={id}
               className={`cursor-pointer p-6 transition-colors ${
                 disabled
                   ? "border-edge opacity-40"
@@ -125,12 +96,12 @@ export default function ChannelStep({
                     : "hover:bg-raised"
               }`}
               onClick={() => {
-                if (!disabled) choose(option.id);
+                if (!disabled) choose(id);
               }}
               onKeyDown={(event) => {
                 if (!disabled && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault();
-                  choose(option.id);
+                  choose(id);
                 }
               }}
               role="radio"
@@ -142,14 +113,14 @@ export default function ChannelStep({
                 <span
                   className={`inline-block h-4 w-4 rounded-full border ${selected ? "border-accent bg-accent" : "border-edge-strong"}`}
                 />
-                <span className="text-lg font-bold text-ink">{option.name}</span>
-                {selected ? <Badge tone="accent">已选择</Badge> : null}
-                {disabled ? <Badge tone="neutral">容器路径不可用</Badge> : null}
+                <span className="text-lg font-bold text-ink">{t(`channel.${id}.name`)}</span>
+                {selected ? <Badge tone="accent">{t("shared.selected")}</Badge> : null}
+                {disabled ? <Badge tone="neutral">{t("channel.unavailableBadge")}</Badge> : null}
               </div>
-              <p className="mb-3 text-base leading-relaxed text-ink-muted">{option.summary}</p>
+              <p className="mb-3 text-base leading-relaxed text-ink-muted">{t(`channel.${id}.summary`)}</p>
               <Inset className="px-4 py-3">
                 <ul className="list-disc space-y-1 pl-5 text-sm text-ink-muted">
-                  {option.points.map((point, index) => (
+                  {points.map((point, index) => (
                     <li key={index}>{point}</li>
                   ))}
                 </ul>
@@ -160,13 +131,13 @@ export default function ChannelStep({
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Button variant="primary" onClick={confirm} disabled={!channel || busy}>
-          {busy ? "保存中…" : "确认并保存发布通道"}
+          {busy ? t("channel.saving") : t("channel.confirm")}
         </Button>
         {saved && saved === channel ? (
-          <span className="text-sm text-ok">已保存为全局常驻值：将在下次部署生效（不触发自动重部）。</span>
+          <span className="text-sm text-ok">{t("channel.savedNote")}</span>
         ) : null}
       </div>
-      {error ? <p className="text-sm text-danger">保存失败：{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{t("channel.saveFailed", { error })}</p> : null}
     </div>
   );
 }
