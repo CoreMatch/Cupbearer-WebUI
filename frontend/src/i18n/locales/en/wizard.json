@@ -435,7 +435,7 @@
         "When the panel refuses an operation, report the project and the failed check",
         "Assembling a project the panel has no record of is still an implementation dependency"
       ],
-      "pending": "Distributing the BaoTa plugin ZIP (the versioned ha_service_guard artifact) and the “installed, continue” self-check entry are not implemented yet: waiting on the upstream artifact. This step only records the supervisor choice and offers no download link (there is no real artifact to point at)."
+      "pending": "The BaoTa plugin ZIP (the versioned ha_service_guard artifact) ships with the Cupbearer release: https://github.com/CoreMatch/Cupbearer/releases/tag/v1.2.0 . This step only records the supervisor choice; the “installed, continue” self-check entry is still an implementation dependency, so confirm it here after installing the plugin."
     }
   },
   "services": {
