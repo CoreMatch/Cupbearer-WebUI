@@ -1,0 +1,63 @@
+# Cupbearer-WebUI 交付配置（grail ci）。
+# 本仓声明自身的构建配方与运行需求；生产拓扑、依赖顺序与退役意图见环境清单
+# ../../maintanance/Cupbearer/deploy/environments/production.yaml（路径按 HA 工作区
+# 的分组目录布局；单仓 CI 需把 CoreMatch/Cupbearer 检出到同一相对位置）。
+#
+# 静态资产：本服务从磁盘托管前端（server.frontend_dist = ./frontend/dist），
+# 前端不内嵌进二进制。因此本配置同时发布两个产物——二进制与前端归档——但交付
+# 版本每个服务只能引用一个产物，交付记录引用的是二进制；前端归档的交付仍未闭合，
+# 需要目标侧登记的发布步骤或交付模型扩展。
+# 令牌只从环境变量读取，秘密不进本文件（见 Grail README）。
+projects:
+  cupbearer-webui:
+    repo: .
+    git_repo: CoreMatch/Cupbearer-WebUI
+    service_id: cupbearer-webui
+    grail_project: cupbearer-webui
+    channel: ci
+    build:
+      check:
+        - go vet ./...
+        - go test ./...
+      build:
+        # 前端依赖 ha-ui 子模块与 npm 仓库。ha-ui 是 frontend 的同级 file: 依赖，
+        # 它的源码由 frontend 的 tsc 一并类型检查，模块解析从 ha-ui 目录向上找
+        # node_modules——全新检出必须先装 ha-ui 自己的依赖（README 的本地构建
+        # 流程未列这一步，在干净检出上会因缺 @radix-ui 类型而失败）。
+        - git submodule update --init ha-ui
+        - npm --prefix ha-ui ci
+        - npm --prefix frontend ci
+        - npm --prefix frontend run build
+        - 'CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ./build/cupbearer-webui .'
+        - tar -czf ./build/cupbearer-webui-frontend.tar.gz -C frontend/dist .
+      platforms: [linux-amd64]
+      artifacts:
+        # 顺序即交付引用顺序：交付版本引用下面第一个匹配平台的产物（二进制）。
+        - {resource: cupbearer-webui, path: build/cupbearer-webui, platform: linux-amd64}
+        - {resource: cupbearer-webui-frontend, path: build/cupbearer-webui-frontend.tar.gz, platform: linux-amd64}
+    # 代理 Cupbearer 只读面，属运行期依赖；跨服务顺序见环境清单。
+    depends_on: []
+    desired:
+      manager: aapanel
+      install_root: /www/wwwroot/cupbearer-webui
+      work_dir: ""
+      binary_name: cupbearer-webui
+      panel_name: cupbearer-webui
+      ports:
+        - {name: http, port: 2771}
+      domains: []
+      health: {kind: http, target: /healthz, expect_status: 200}
+      config_refs: [config.yaml]
+    migrations: []
+    constraints:
+      baseline: ""
+      change_scope: [binary]
+      required_capabilities: [read, modify, start, recover]
+      verification: ["health /healthz 200", "smoke session-status"]
+      approval_required: false
+environments:
+  production:
+    grail_base_url: http://www.lan:2780
+    cupbearer_base_url: http://www.lan:2700
+    env_manifest: ../../maintanance/Cupbearer/deploy/environments/production.yaml
+    platform: linux-amd64
