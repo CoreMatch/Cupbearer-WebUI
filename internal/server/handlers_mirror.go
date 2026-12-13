@@ -28,7 +28,13 @@ import (
 // 的私密值是注册回执中按契约一次性下发给操作者的节点私钥，掩码会直接
 // 破坏交接。台账（mirrorOps）只记元数据，绝不记回执内容。
 
-var mirrorNodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// mirrorNodeName 与上游登记面（handleAdminRegisterNode 的 projectNameRe）同规：
+// 面板按同一规则本地拒绝，换回一个可读的 400，而不是上游的通用拒绝。
+var mirrorNodeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// mirrorNodePathSafe 只挡路径注入字符。详情与撤销面按此放行标识符：历史登记
+// 可能用过别的命名，面板自造更严的规则只会把运维挡在自己的节点外面。
+var mirrorNodePathSafe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // writeMirrorPassthrough 与 writeRawPassthrough 同型，但跳过出站掩码。
 func (h *Handler) writeMirrorPassthrough(c *gin.Context, status int, message string, raw json.RawMessage, uerr *cupbearer.UpstreamError) {
@@ -111,6 +117,7 @@ func (h *Handler) GetMirrorOverview(c *gin.Context) {
 	managedBy := ""
 	role := "unknown"
 	acceptsDownstreams := false
+	registrationObserved := false
 	var policyLastRun map[string]any
 	issues := []gin.H{}
 
@@ -138,6 +145,7 @@ func (h *Handler) GetMirrorOverview(c *gin.Context) {
 			if v, ok := policy["registration"].(map[string]any); ok {
 				if b, ok := v["accepts_downstreams"].(bool); ok {
 					acceptsDownstreams = b
+					registrationObserved = true
 				}
 			}
 			if v, ok := policy["storage"].(map[string]any); ok {
@@ -349,9 +357,9 @@ func (h *Handler) GetMirrorOverview(c *gin.Context) {
 		issues = append(issues, i18nMsg("mirror_managed_externally", gin.H{"config_source": data["config_source"]},
 			"镜像策略由外部系统管理（managed_by=external），面板只读；请到配置归属处修改。"))
 	}
-	if credentialHeld && role == "origin" && !acceptsDownstreams && managedBy != "external" {
+	if credentialHeld && role == "origin" && registrationObserved && !acceptsDownstreams && managedBy != "external" {
 		// 只有策略视图确知「本节点不接受下游登记」时才提示；观测不到就沉默，
-		// 误报比沉默更糟。
+		// 误报比沉默更糟（原站没有镜像策略时，缺键不等于拒绝登记）。
 		issues = append(issues, i18nMsg("mirror_registration_unsupported", gin.H{"role": role},
 			"本节点未开放下游登记（registration.accepts_downstreams=false），节点注册表只能只读查看。"))
 	}
@@ -430,7 +438,7 @@ func (h *Handler) ListMirrorSyncRuns(c *gin.Context) {
 		if err != nil || limit < 1 || limit > 500 {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"success": false,
-				"code":    "invalid_limit",
+				"code":    "invalid_request",
 				"message": "limit 必须是 1 到 500 的整数。",
 				"data":    gin.H{"limit": raw, "min": 1, "max": 500},
 			})
@@ -460,7 +468,8 @@ func (h *Handler) TriggerMirrorSync(c *gin.Context) {
 	}
 	if c.Request.ContentLength != 0 {
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "触发请求体不是合法的 JSON 对象"})
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+				"message": "触发请求体不是合法的 JSON 对象", "data": gin.H{"reason": "malformed_json", "field": "body"}})
 			return
 		}
 	}
@@ -545,8 +554,9 @@ func mirrorPolicyPatchBody(patch map[string]any, previewDigest string, syncNow b
 func (h *Handler) PreviewMirrorPolicy(c *gin.Context) {
 	var patch map[string]any
 	if err := c.ShouldBindJSON(&patch); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request",
-			"message": "预览请求体必须是策略补丁对象（sync / subscriptions / storage / website）"})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+			"message": "预览请求体必须是策略补丁对象（sync / subscriptions / storage / website）",
+			"data":    gin.H{"reason": "malformed_json", "field": "body"}})
 		return
 	}
 	body := mirrorPolicyPatchBody(patch, "", false)
@@ -570,9 +580,15 @@ func (h *Handler) ApplyMirrorPolicy(c *gin.Context) {
 		PreviewDigest string         `json:"preview_digest"`
 		Reason        string         `json:"reason"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.PreviewDigest == "" || len(req.Patch) == 0 {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+			"message": "应用请求体不是合法的 JSON 对象", "data": gin.H{"reason": "malformed_json", "field": "body"}})
+		return
+	}
+	if req.PreviewDigest == "" || len(req.Patch) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request",
-			"message": "应用请求需要 patch 与来自预览步骤的 preview_digest"})
+			"message": "应用请求需要 patch 与来自预览步骤的 preview_digest",
+			"data":    gin.H{"field": "preview_digest"}})
 		return
 	}
 	body := mirrorPolicyPatchBody(req.Patch, req.PreviewDigest, false)
@@ -666,7 +682,8 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 	}
 	if c.Request.ContentLength != 0 {
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "注册请求体不是合法的 JSON 对象"})
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+				"message": "注册请求体不是合法的 JSON 对象", "data": gin.H{"reason": "malformed_json", "field": "body"}})
 			return
 		}
 	}
@@ -674,7 +691,9 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 	if nodeID == "" {
 		nodeID = fmt.Sprintf("downstream-%d", time.Now().Unix())
 	} else if !mirrorNodeName.MatchString(nodeID) {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "node_id 只允许字母数字与 . _ - 字符"})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "mirror_downstream_name_invalid",
+			"message": "节点标识不合法：以小写字母或数字开头，其后只允许小写字母、数字与连字符",
+			"data":    gin.H{"field": "node_id", "reason": "invalid_node_name"}})
 		return
 	}
 	body := gin.H{"name": nodeID}
@@ -705,23 +724,40 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 		"node_private_key": registered.PrivateKey,
 		"shown_once":       true,
 	}
-	// setup_guide_url 只在运维真的配了指引地址时出现：编造一个路径会把
-	// 操作者带到 404。
-	if h.cfg != nil && h.cfg.Cupbearer.SetupGuideURL != "" {
+	// setup_guide_url 优先取服务端配置的地址；未配置时退回本节点目录站点上
+	// 真实存在的下游接入页（见下方策略读取），两者都拿不到就省略该键——
+	// 编造一个路径只会把操作者带到 404。
+	guideFromConfig := h.cfg != nil && h.cfg.Cupbearer.SetupGuideURL != ""
+	if guideFromConfig {
 		handoff["setup_guide_url"] = h.cfg.Cupbearer.SetupGuideURL
 	}
 	if len(registered.Channels) > 0 {
 		handoff["channels"] = registered.Channels
 	}
-	// 原站根公钥（供下游配置），从镜像策略 registration 段尽力取。
+	// 根公钥与下游接入页都尽力取自本节点策略视图：上游 registration 段目前只
+	// 公布 accepts_downstreams / distribution_base_url / default_channels 等，
+	// 不提供根公钥，取不到就省略 origin_root_public_key（下游会从同步到的
+	// 密钥环里自己拿到根键）。
 	if policyRaw, policyErr := h.client.MirrorPolicyRaw(c.Request.Context()); policyErr == nil {
 		var policy struct {
 			Registration struct {
-				RootPublicKey string `json:"root_public_key"`
+				RootPublicKey       string `json:"root_public_key"`
+				DistributionBaseURL string `json:"distribution_base_url"`
 			} `json:"registration"`
+			Website struct {
+				Enabled  bool   `json:"enabled"`
+				BasePath string `json:"base_path"`
+			} `json:"website"`
 		}
-		if json.Unmarshal(policyRaw, &policy) == nil && policy.Registration.RootPublicKey != "" {
-			handoff["origin_root_public_key"] = policy.Registration.RootPublicKey
+		if json.Unmarshal(policyRaw, &policy) == nil {
+			if policy.Registration.RootPublicKey != "" {
+				handoff["origin_root_public_key"] = policy.Registration.RootPublicKey
+			}
+			if !guideFromConfig && policy.Website.Enabled && policy.Registration.DistributionBaseURL != "" {
+				base := strings.TrimSuffix(policy.Registration.DistributionBaseURL, "/")
+				path := strings.TrimSuffix(policy.Website.BasePath, "/")
+				handoff["setup_guide_url"] = base + path + "/setup/downstream"
+			}
 		}
 	}
 	c.Header("Cache-Control", "no-store")
@@ -731,8 +767,9 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 
 func (h *Handler) GetMirrorNodeDetail(c *gin.Context) {
 	node := c.Param("node")
-	if !mirrorNodeName.MatchString(node) {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "节点标识含非法字符"})
+	if !mirrorNodePathSafe.MatchString(node) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+			"message": "节点标识含非法字符", "data": gin.H{"reason": "invalid_node_id", "field": "node"}})
 		return
 	}
 	raw, uerr := h.client.MirrorNodeDetailRaw(c.Request.Context(), node)
@@ -741,8 +778,9 @@ func (h *Handler) GetMirrorNodeDetail(c *gin.Context) {
 
 func (h *Handler) RevokeMirrorNode(c *gin.Context) {
 	node := c.Param("node")
-	if !mirrorNodeName.MatchString(node) {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "节点标识含非法字符"})
+	if !mirrorNodePathSafe.MatchString(node) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_mirror_request",
+			"message": "节点标识含非法字符", "data": gin.H{"reason": "invalid_node_id", "field": "node"}})
 		return
 	}
 	raw, uerr := h.client.AdminNodesDeleteRaw(c.Request.Context(), node)
