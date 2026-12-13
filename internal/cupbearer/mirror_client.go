@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -70,12 +71,14 @@ func (c *Client) SnapshotsRaw(ctx context.Context, query string) (json.RawMessag
 	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/snapshots"+query, nil, true)
 }
 
-func (c *Client) SnapshotDetailRaw(ctx context.Context, snapshot string) (json.RawMessage, *UpstreamError) {
-	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/snapshots/"+snapshot, nil, true)
+// SnapshotDetailRaw / SnapshotDeleteRaw 按快照 ID 定位；上游要求 project
+// 查询参数唯一定位部署单元（缺失回 400 snapshot_project_required）。
+func (c *Client) SnapshotDetailRaw(ctx context.Context, snapshot, project string) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/snapshots/"+url.PathEscape(snapshot)+"?project="+url.QueryEscape(project), nil, true)
 }
 
-func (c *Client) SnapshotDeleteRaw(ctx context.Context, snapshot string) (json.RawMessage, *UpstreamError) {
-	return c.doRaw(ctx, http.MethodDelete, "/api/v1/deploy/snapshots/"+snapshot, nil, true)
+func (c *Client) SnapshotDeleteRaw(ctx context.Context, snapshot, project string) (json.RawMessage, *UpstreamError) {
+	return c.doRaw(ctx, http.MethodDelete, "/api/v1/deploy/snapshots/"+url.PathEscape(snapshot)+"?project="+url.QueryEscape(project), nil, true)
 }
 
 // SnapshotArchive 是一次成功的归档下载握手：调用方负责 Close(Body)。
@@ -90,12 +93,12 @@ type SnapshotArchive struct {
 }
 
 // SnapshotArchiveRaw 以流式方式取快照归档（不进 JSON 信封透传路径）。
-func (c *Client) SnapshotArchiveRaw(ctx context.Context, snapshot string) (*SnapshotArchive, *UpstreamError) {
+func (c *Client) SnapshotArchiveRaw(ctx context.Context, snapshot, project string) (*SnapshotArchive, *UpstreamError) {
 	if !c.TokenConfigured() {
 		return nil, &UpstreamError{Transport: true, Message: "deploy token is not configured on this Cupbearer-WebUI"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.baseURL+"/api/v1/deploy/snapshots/"+snapshot+"/download", nil)
+		c.baseURL+"/api/v1/deploy/snapshots/"+url.PathEscape(snapshot)+"/download?project="+url.QueryEscape(project), nil)
 	if err != nil {
 		return nil, &UpstreamError{Transport: true, Message: err.Error()}
 	}

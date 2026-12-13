@@ -137,6 +137,22 @@ func (h *Handler) GetSnapshots(c *gin.Context) {
 	h.writeDeliveryPassthrough(c, "snapshots fetched", raw, uerr)
 }
 
+// snapshotProject 校验并取出快照定位所需的部署单元：上游按
+// project+snapshot_id 唯一定位，缺 project 时在面板层给出与上游一致的
+// 400 snapshot_project_required，不打一次注定失败的往返。
+func snapshotProject(c *gin.Context) (string, bool) {
+	project := strings.TrimSpace(c.Query("project"))
+	if project == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"code":    "snapshot_project_required",
+			"message": "定位快照必须携带 project 查询参数（快照按部署单元寻址）",
+		})
+		return "", false
+	}
+	return project, true
+}
+
 // GetSnapshot 透传单条快照记录（可用性、钉住原因、基线摘要）。
 func (h *Handler) GetSnapshot(c *gin.Context) {
 	id := c.Param("snapshot")
@@ -144,7 +160,11 @@ func (h *Handler) GetSnapshot(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "invalid snapshot id"})
 		return
 	}
-	raw, uerr := h.client.SnapshotDetailRaw(c.Request.Context(), id)
+	project, ok := snapshotProject(c)
+	if !ok {
+		return
+	}
+	raw, uerr := h.client.SnapshotDetailRaw(c.Request.Context(), id, project)
 	h.writeDeliveryPassthrough(c, "snapshot fetched", raw, uerr)
 }
 
@@ -156,6 +176,10 @@ func (h *Handler) DeleteSnapshot(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "invalid snapshot id"})
 		return
 	}
+	project, ok := snapshotProject(c)
+	if !ok {
+		return
+	}
 	if !h.client.TokenConfigured() {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"success": false,
@@ -164,8 +188,8 @@ func (h *Handler) DeleteSnapshot(c *gin.Context) {
 		})
 		return
 	}
-	raw, uerr := h.client.SnapshotDeleteRaw(c.Request.Context(), id)
-	h.recordMirrorOp(c, "snapshot_delete", "snapshot_delete", map[string]any{"snapshot": id}, uerr, nil)
+	raw, uerr := h.client.SnapshotDeleteRaw(c.Request.Context(), id, project)
+	h.recordMirrorOp(c, "snapshot_delete", "snapshot_delete", map[string]any{"snapshot": id, "project": project}, uerr, nil)
 	if uerr != nil {
 		writeUpstreamError(c, uerr)
 		return
@@ -182,7 +206,11 @@ func (h *Handler) DownloadSnapshotArchive(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request", "message": "invalid snapshot id"})
 		return
 	}
-	archive, uerr := h.client.SnapshotArchiveRaw(c.Request.Context(), id)
+	project, ok := snapshotProject(c)
+	if !ok {
+		return
+	}
+	archive, uerr := h.client.SnapshotArchiveRaw(c.Request.Context(), id, project)
 	if uerr != nil {
 		writeUpstreamError(c, uerr)
 		return
