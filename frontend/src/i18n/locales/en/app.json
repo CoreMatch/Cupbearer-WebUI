@@ -34,7 +34,11 @@
     "continueWizard": "Resume deploy wizard",
     "startDeploy": "Start deploy",
     "startImport": "Start import",
-    "enterServices": "Enter service list"
+    "enterServices": "Enter service list",
+    "navWorkbench": "Orchestration",
+    "navMirrors": "Mirrors",
+    "navDeliveries": "Deliveries",
+    "navSnapshots": "Snapshots"
   },
   "setup": {
     "unknown": "Unable to confirm setup status.",

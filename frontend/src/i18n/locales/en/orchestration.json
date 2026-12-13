@@ -176,7 +176,15 @@
     "firstPage": "Back to First Page",
     "nextPage": "Next Page",
     "feedback": "{{version}}: {{action}} succeeded",
-    "tokenLabel": "Origin distribution admin token"
+    "tokenLabel": "Origin distribution admin token",
+    "credentialHeld": "The origin admin credential is held by this service (fingerprint {{fingerprint}}, last used {{lastUsed}}); requests only carry version, action and reason.",
+    "neverUsed": "never used",
+    "credentialMissingTitle": "Origin admin credential not configured",
+    "credentialMissingDetail": "Set cupbearer.distribution_admin_token in the panel config to enable release maintenance; the value is never sent to the browser.",
+    "reasonLabel": "Reason (stored in the local ledger)",
+    "reasonPlaceholder": "e.g. upstream retracted a bad build",
+    "graceLabel": "Deprecation grace (seconds, optional)",
+    "gracePlaceholder": "Leave empty for the upstream default"
   },
   "artifactActions": {
     "yank": "Yank version",

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Badge, Banner, Button, Field, Input, Spinner } from "@ha/ui";
 import { api, ApiError, type DistributionStatus, type SessionStatus } from "./api";
 import OrchestrationView from "./OrchestrationView";
 import DistributionArtifacts from "./DistributionArtifacts";
+import MirrorZone from "./MirrorZone";
+import DeliveriesView from "./DeliveriesView";
+import SnapshotsView from "./SnapshotsView";
 import WizardView from "./WizardView";
 import ImportView from "./ImportView";
 import LanguageToggle from "./i18n/LanguageToggle";
@@ -14,6 +18,28 @@ import { clearWizardState, loadWizardState } from "./wizard/state";
 // 醒目提示，变更端点由后端 fail-closed。
 
 type SetupView = "choose" | "deploy" | "import" | "services";
+
+// 视图 ↔ 路由：开荒分支仍按原语义切换，工作台/镜像区/交付/快照各有地址。
+const VIEW_PATHS: Record<SetupView, string> = {
+  choose: "/",
+  deploy: "/wizard",
+  import: "/import",
+  services: "/services",
+};
+
+function navClass({ isActive }: { isActive: boolean }): string {
+  return `rounded-md border px-3 py-1.5 ${
+    isActive ? "border-edge bg-panel text-ink" : "border-transparent text-ink-muted hover:text-ink"
+  }`;
+}
+
+function pathToView(pathname: string): SetupView {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/wizard") return "deploy";
+  if (path === "/import") return "import";
+  if (path === "/services") return "services";
+  return "choose";
+}
 
 function DistributionSummary({ canOperate }: { canOperate: boolean }) {
   const { t } = useTranslation("app");
@@ -142,11 +168,20 @@ export default function App() {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [setup, setSetup] = useState<{ complete: boolean } | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
-  const [view, setView] = useState<SetupView>("choose");
   const [importedCount, setImportedCount] = useState(0);
   const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const [headerActions, setHeaderActions] = useState<HTMLSpanElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  const view = pathToView(path);
+  const goView = useCallback((next: SetupView) => navigate(VIEW_PATHS[next]), [navigate]);
+  // 专区路由：这些地址下不再渲染开荒分支，避免两套界面叠在一起。
+  const zone = path === "/mirrors" ? "mirrors"
+    : path === "/orchestration/deliveries" ? "deliveries"
+    : path === "/orchestration/snapshots" ? "snapshots"
+    : null;
 
   // 键盘激活语义：焦点在面板内按钮/勾选框上时，Enter/Space 显式接管激活
   //（preventDefault 收编浏览器默认动作后再 click，正常浏览器里也不会双
@@ -213,7 +248,7 @@ export default function App() {
       }
       clearWizardState();
       setSetup(result);
-      setView("services");
+      goView("services");
     } catch (err) {
       setSetupError(err instanceof Error ? err.message : String(err));
     }
@@ -231,7 +266,7 @@ export default function App() {
         return;
       }
       setSetupNotice(t("setup.receiptPending"));
-      setView("services");
+      goView("services");
     } catch (err) {
       setSetupError(err instanceof Error ? err.message : String(err));
     }
@@ -303,7 +338,15 @@ export default function App() {
           </div>
         </header>
 
-        <DistributionSummary canOperate={session.authenticated} />
+        {/* 专区导航：工作台 / 镜像 / 交付 / 快照（地址可分享，刷新不丢视图）。 */}
+        <nav className="flex flex-wrap items-center gap-2 text-sm">
+          <NavLink to="/services" className={navClass}>{t("shell.navWorkbench")}</NavLink>
+          <NavLink to="/mirrors" className={navClass}>{t("shell.navMirrors")}</NavLink>
+          <NavLink to="/orchestration/deliveries" className={navClass}>{t("shell.navDeliveries")}</NavLink>
+          <NavLink to="/orchestration/snapshots" className={navClass}>{t("shell.navSnapshots")}</NavLink>
+        </nav>
+
+        {zone ? null : <DistributionSummary canOperate={session.authenticated} />}
 
         {!session.authenticated ? (
           <Banner tone="warn">{t("shell.noTokenBanner")}</Banner>
@@ -326,38 +369,44 @@ export default function App() {
           </Banner>
         ) : null}
 
-        {setup?.complete || view === "services" ? (
+        {zone ? (
+          <Routes>
+            <Route path="/mirrors" element={<MirrorZone />} />
+            <Route path="/orchestration/deliveries" element={<DeliveriesView />} />
+            <Route path="/orchestration/snapshots" element={<SnapshotsView />} />
+          </Routes>
+        ) : setup?.complete || view === "services" ? (
           <>
             {!setup?.complete ? (
-              <Button variant="ghost" onClick={() => { setView("choose"); void loadSetup(); }}>
+              <Button variant="ghost" onClick={() => { goView("choose"); void loadSetup(); }}>
                 {t("shell.backToSetup")}
               </Button>
             ) : null}
             <OrchestrationView canOperate={session.authenticated} headerActions={headerActions} />
           </>
         ) : !setup ? (
-          setupError ? <Button variant="ghost" onClick={() => setView("services")}>{t("shell.viewWorkbench")}</Button> : <Spinner />
+          setupError ? <Button variant="ghost" onClick={() => goView("services")}>{t("shell.viewWorkbench")}</Button> : <Spinner />
         ) : view === "choose" ? (
           <section className="space-y-4 rounded-lg border border-edge bg-panel p-6">
             <h2 className="text-xl font-bold text-ink">{t("shell.firstSetup")}</h2>
             <div className="flex flex-wrap gap-3">
-              <Button variant="primary" onClick={() => setView("deploy")}>
+              <Button variant="primary" onClick={() => goView("deploy")}>
                 {loadWizardState().path ? t("shell.continueWizard") : t("shell.startDeploy")}
               </Button>
-              <Button variant="outline" onClick={() => setView("import")}>{t("shell.startImport")}</Button>
-              <Button variant="ghost" onClick={() => setView("services")}>{t("shell.viewWorkbench")}</Button>
+              <Button variant="outline" onClick={() => goView("import")}>{t("shell.startImport")}</Button>
+              <Button variant="ghost" onClick={() => goView("services")}>{t("shell.viewWorkbench")}</Button>
             </div>
           </section>
         ) : (
           <>
-            <Button variant="ghost" onClick={() => setView("choose")}>{t("shell.backToSetup")}</Button>
+            <Button variant="ghost" onClick={() => goView("choose")}>{t("shell.backToSetup")}</Button>
             {view === "deploy" ? (
               <WizardView onComplete={() => void finishFirstRun()} />
             ) : (
               <>
                 <ImportView
                   onImported={async (count) => setImportedCount((total) => total + count)}
-                  onContinueToWizard={() => setView("deploy")}
+                  onContinueToWizard={() => goView("deploy")}
                 />
                 {importedCount > 0 ? (
                   <Button variant="primary" onClick={() => void finishSetup()}>{t("shell.enterServices")}</Button>

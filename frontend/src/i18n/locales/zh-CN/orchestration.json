@@ -176,7 +176,15 @@
     "firstPage": "返回第一页",
     "nextPage": "下一页",
     "feedback": "{{version}} · {{action}}成功",
-    "tokenLabel": "原站分发管理令牌"
+    "tokenLabel": "原站分发管理令牌",
+    "credentialHeld": "原站管理凭据由本服务保管（指纹 {{fingerprint}}，最近使用 {{lastUsed}}）；动作只提交版本、动作与理由。",
+    "neverUsed": "从未使用",
+    "credentialMissingTitle": "未配置原站管理凭据",
+    "credentialMissingDetail": "在面板配置文件里设置 cupbearer.distribution_admin_token 后即可执行发布维护动作；凭据值不会下发到浏览器。",
+    "reasonLabel": "理由（写入本机台账）",
+    "reasonPlaceholder": "例如：上游撤回错误构建",
+    "graceLabel": "下架宽限（秒，可选）",
+    "gracePlaceholder": "留空使用上游默认宽限"
   },
   "artifactActions": {
     "yank": "撤回版本",
