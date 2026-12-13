@@ -3,12 +3,16 @@ package cupbearer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"Cupbearer-WebUI/internal/models"
@@ -52,6 +56,16 @@ type Client struct {
 	token      string
 	httpClient *http.Client
 	recorder   RequestRecorder
+	// 分发管理面（镜像专区需要）：distributionURL 为分发节点监听器地址
+	// （/v1/admin/nodes 注册表只存在于该监听器）；留空时按 deploy status 的
+	// distribution.listen 派生。distributionAdminToken 是原站分发管理凭据
+	// （Bearer），服务端保管、注入出站 Authorization 头，绝不下发浏览器。
+	distributionURL        string
+	distributionAdminToken string
+	// distBaseCache 缓存派生出的分发管理面地址（60 秒）。
+	distBaseCache   string
+	distBaseCacheAt time.Time
+	distBaseCacheMu sync.Mutex
 }
 
 func NewClient(baseURL string) *Client {
@@ -61,6 +75,74 @@ func NewClient(baseURL string) *Client {
 			Timeout: 10 * time.Second,
 		},
 	}
+}
+
+// SetDistributionAdmin 配置分发管理面地址（可留空自动派生）与原站分发管理
+// 凭据。凭据只存在于服务端，仅用于出站请求头，绝不出现在任何日志或响应中。
+func (c *Client) SetDistributionAdmin(distributionURL, adminToken string) {
+	c.distributionURL = strings.TrimRight(strings.TrimSpace(distributionURL), "/")
+	c.distributionAdminToken = strings.TrimSpace(adminToken)
+}
+
+// DistributionAdminConfigured 报告是否已配置原站分发管理凭据（只暴露布尔）。
+func (c *Client) DistributionAdminConfigured() bool {
+	return c.distributionAdminToken != ""
+}
+
+// DistributionAdminFingerprint 返回凭据的短指纹（sha256 前 8 位十六进制），
+// 供凭据保管状态页确认“是不是那把”，绝不回显凭据本身。
+func (c *Client) DistributionAdminFingerprint() string {
+	if !c.DistributionAdminConfigured() {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(c.distributionAdminToken))
+	return hex.EncodeToString(sum[:4])
+}
+
+// distAdminBaseURL 解析分发管理面基址：显式配置优先；否则读 deploy status
+// 的 distribution.listen，用主编排地址的协议与主机替换端口派生（缓存 60s）。
+func (c *Client) distAdminBaseURL(ctx context.Context) (string, *UpstreamError) {
+	if strings.TrimSpace(c.distributionURL) != "" {
+		return c.distributionURL, nil
+	}
+	c.distBaseCacheMu.Lock()
+	defer c.distBaseCacheMu.Unlock()
+	if c.distBaseCache != "" && time.Since(c.distBaseCacheAt) < time.Minute {
+		return c.distBaseCache, nil
+	}
+	raw, uerr := c.DeployStatusRaw(ctx)
+	if uerr != nil {
+		return "", uerr
+	}
+	var status struct {
+		Distribution struct {
+			Enabled bool   `json:"enabled"`
+			Listen  string `json:"listen"`
+		} `json:"distribution"`
+	}
+	if err := json.Unmarshal(raw, &status); err != nil || !status.Distribution.Enabled || status.Distribution.Listen == "" {
+		return "", &UpstreamError{Transport: true, Message: "distribution admin surface is not reachable from status (is distribution enabled upstream?)"}
+	}
+	listen := status.Distribution.Listen
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil { // ":2881" 这类无前导主机的写法
+		host, port = "", strings.TrimPrefix(listen, ":")
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1" // 监听在全部接口时按回环访问（面板与后端同机部署形态）
+	}
+	base, perr := url.Parse(c.baseURL)
+	if perr != nil {
+		return "", &UpstreamError{Transport: true, Message: perr.Error()}
+	}
+	scheme := base.Scheme
+	if scheme == "https" {
+		scheme = "http" // 分发监听器没有面板侧 TLS 配置约定，内部访问按明文回环
+	}
+	derived := scheme + "://" + host + ":" + port
+	c.distBaseCache = derived
+	c.distBaseCacheAt = time.Now()
+	return derived, nil
 }
 
 // SetToken 配置 Cupbearer 变更端点的部署凭据。凭据只存在于服务端，
@@ -327,6 +409,15 @@ func (c *Client) DistributionArtifacts(ctx context.Context, query url.Values) (j
 
 func (c *Client) ChangeDistributionArtifact(ctx context.Context, suffix, authorization string) (json.RawMessage, *UpstreamError) {
 	return c.doRawWithAuthorization(ctx, http.MethodPost, "/api/v1/distribution/artifacts/"+suffix, struct{}{}, true, authorization)
+}
+
+// ChangeDistributionArtifactBody 与上同，但透传动作参数（grace_seconds、
+// reason 等，契约 1.2.0：宽限期等动作参数要能到达上游）。
+func (c *Client) ChangeDistributionArtifactBody(ctx context.Context, suffix, authorization string, body any) (json.RawMessage, *UpstreamError) {
+	if body == nil {
+		body = struct{}{}
+	}
+	return c.doRawWithAuthorization(ctx, http.MethodPost, "/api/v1/distribution/artifacts/"+suffix, body, true, authorization)
 }
 
 // parseEnvelope 尽力解析 {success, message, code} 信封；解析失败返回零值。

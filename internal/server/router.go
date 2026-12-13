@@ -30,6 +30,13 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 	}
 
 	handler := NewHandler(cfg, client, store, sessions, requestLog)
+	// 镜像专区/交付快照操作台账（契约 1.2.0）：路径留空用默认，构造失败
+	// 只影响台账留痕、不影响代理本身（MirrorOpsLog 尽力而为语义）。
+	mirrorOpsPath := strings.TrimSpace(cfg.State.MirrorOpsPath)
+	if mirrorOpsPath == "" {
+		mirrorOpsPath = "./data/mirror-ops.json"
+	}
+	handler.SetMirrorOpsLog(state.NewMirrorOpsLog(mirrorOpsPath))
 
 	router.GET("/healthz", handler.Healthz)
 
@@ -56,7 +63,24 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 		api.GET("/cupbearer/manifest", handler.GetCupbearerManifest)
 		api.GET("/distribution/artifacts", handler.GetDistributionArtifacts)
 		api.POST("/distribution/artifacts/:project/:channel/:version/:action", handler.ChangeDistributionArtifact)
+		// 契约 1.2.0：原站管理凭据改为服务端保管，浏览器只查保管状态。
+		api.GET("/distribution/credential", handler.GetDistributionCredential)
 		api.GET("/request-log", handler.GetRequestLog)
+
+		// 镜像专区（契约 1.2.0 `/api/mirror/*`）。
+		mirror := api.Group("/mirror")
+		{
+			mirror.GET("/overview", handler.GetMirrorOverview)
+			mirror.GET("/sync/runs", handler.ListMirrorSyncRuns)
+			mirror.POST("/sync/runs", handler.TriggerMirrorSync)
+			mirror.GET("/policy", handler.GetMirrorPolicy)
+			mirror.POST("/policy/preview", handler.PreviewMirrorPolicy)
+			mirror.POST("/policy/apply", handler.ApplyMirrorPolicy)
+			mirror.GET("/nodes", handler.ListMirrorNodes)
+			mirror.POST("/nodes", handler.RegisterMirrorNode)
+			mirror.GET("/nodes/:node", handler.GetMirrorNodeDetail)
+			mirror.DELETE("/nodes/:node", handler.RevokeMirrorNode)
+		}
 
 		orchestration := api.Group("/orchestration")
 		{
@@ -73,6 +97,15 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			orchestration.POST("/container-trigger", handler.TriggerContainerDeploy)
 			orchestration.GET("/release-channel", handler.GetOrchestrationReleaseChannel)
 			orchestration.POST("/release-channel", handler.SetOrchestrationReleaseChannel)
+			// 交付记录与快照面（契约 1.2.0）：编排连贯流的批准/应用与快照留存。
+			orchestration.GET("/deliveries", handler.GetDeliveries)
+			orchestration.GET("/deliveries/:delivery", handler.GetDelivery)
+			orchestration.POST("/deliveries/:delivery/approve", handler.PostDeliveryApprove)
+			orchestration.POST("/deliveries/:delivery/apply", handler.PostDeliveryApply)
+			orchestration.GET("/snapshots", handler.GetSnapshots)
+			orchestration.GET("/snapshots/:snapshot", handler.GetSnapshot)
+			orchestration.DELETE("/snapshots/:snapshot", handler.DeleteSnapshot)
+			orchestration.GET("/snapshots/:snapshot/download", handler.DownloadSnapshotArchive)
 		}
 
 		// 首次运行初始化向导（一键开荒）：透传 Cupbearer bootstrap 层。

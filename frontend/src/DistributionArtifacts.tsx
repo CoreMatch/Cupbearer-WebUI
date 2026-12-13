@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Banner, Button, Dialog, Field, Input, Spinner } from "@ha/ui";
-import { api, type ArtifactStateAction, type DistributionArtifact, type DistributionCatalog } from "./api";
+import {
+  api,
+  type ArtifactStateAction,
+  type DistributionArtifact,
+  type DistributionCatalog,
+  type DistributionCredentialStatus,
+} from "./api";
 
 const ACTION_LABEL_KEYS: Record<ArtifactStateAction, string> = {
   yank: "artifactActions.yank",
@@ -32,10 +38,22 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [target, setTarget] = useState<{ version: string; action: ArtifactStateAction }>();
-  const [adminToken, setAdminToken] = useState("");
+  // 契约 1.2.0：管理凭据由后端保管，浏览器不再输入令牌；动作只附理由与宽限。
+  const [credential, setCredential] = useState<DistributionCredentialStatus>();
+  const [reason, setReason] = useState("");
+  const [graceSeconds, setGraceSeconds] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const [feedback, setFeedback] = useState("");
+
+  useEffect(() => {
+    if (!canManage) return;
+    const controller = new AbortController();
+    api.distributionCredential(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setCredential(result); })
+      .catch(() => { if (!controller.signal.aborted) setCredential(undefined); });
+    return () => controller.abort();
+  }, [canManage, reload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -63,7 +81,8 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
   }, [project, channel, cursor, reload]);
 
   function openAction(artifact: DistributionArtifact, action: ArtifactStateAction) {
-    setAdminToken("");
+    setReason("");
+    setGraceSeconds("");
     setActionError("");
     setFeedback("");
     setTarget({ version: artifact.version, action });
@@ -71,24 +90,28 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
 
   function closeAction() {
     if (!saving) {
-      setAdminToken("");
+      setReason("");
       setTarget(undefined);
     }
   }
 
   async function submitAction() {
-    if (!target || saving || !adminToken.trim()) return;
+    if (!target || saving) return;
     setSaving(true);
     setActionError("");
+    const body: { reason?: string; grace_seconds?: number } = {};
+    if (reason.trim()) body.reason = reason.trim();
+    const grace = Number.parseInt(graceSeconds, 10);
+    if (target.action === "deprecate" && Number.isFinite(grace) && grace > 0) body.grace_seconds = grace;
     try {
-      await api.changeArtifactState(project, channel, target.version, target.action, adminToken.trim());
+      await api.changeArtifactState(project, channel, target.version, target.action, body);
       setFeedback(t("artifacts.feedback", { version: target.version, action: t(ACTION_LABEL_KEYS[target.action]) }));
       setTarget(undefined);
       setReload((value) => value + 1);
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setAdminToken("");
+      setReason("");
       setSaving(false);
     }
   }
@@ -114,6 +137,22 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
         </Field>
         <Button size="sm" variant="outline" onClick={() => setReload((value) => value + 1)} disabled={loading}>{t("artifacts.refresh")}</Button>
       </div>
+      {canManage && !credential?.configured ? (
+        <Banner tone="warn">
+          <div>
+            <div className="font-semibold">{t("artifacts.credentialMissingTitle")}</div>
+            <div className="mt-1 text-sm">{credential?.guidance || t("artifacts.credentialMissingDetail")}</div>
+          </div>
+        </Banner>
+      ) : null}
+      {canManage && credential?.configured ? (
+        <div role="status" className="text-sm text-ink-muted">
+          {t("artifacts.credentialHeld", {
+            fingerprint: credential.fingerprint || "—",
+            lastUsed: credential.last_used_at ? formatTime(credential.last_used_at) : t("artifacts.neverUsed"),
+          })}
+        </div>
+      ) : null}
       {feedback ? <div role="status" className="text-sm text-ink-muted">{feedback}</div> : null}
       {loading ? <Spinner /> : error ? <Banner tone="danger">{error}</Banner> : !catalog?.versions.length ? (
         <p className="text-sm text-ink-muted">{project ? t("artifacts.emptyChannel") : t("artifacts.emptyNode")}</p>
@@ -130,10 +169,12 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
                   <span className="text-sm text-ink-muted">{formatTime(artifact.published_at)}</span>
                 </div>
                 {canManage ? <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => openAction(artifact, artifact.state.yanked ? "unyank" : "yank")}>
+                  <Button size="sm" variant="outline" disabled={!credential?.configured}
+                    onClick={() => openAction(artifact, artifact.state.yanked ? "unyank" : "yank")}>
                     {t(ACTION_LABEL_KEYS[artifact.state.yanked ? "unyank" : "yank"])}
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => openAction(artifact, artifact.state.grace ? "cancel-deprecate" : "deprecate")}>
+                  <Button size="sm" variant="outline" disabled={!credential?.configured}
+                    onClick={() => openAction(artifact, artifact.state.grace ? "cancel-deprecate" : "deprecate")}>
                     {t(ACTION_LABEL_KEYS[artifact.state.grace ? "cancel-deprecate" : "deprecate"])}
                   </Button>
                 </div> : null}
@@ -164,16 +205,25 @@ export default function DistributionArtifacts({ canManage }: { canManage: boolea
         title={target ? t(ACTION_LABEL_KEYS[target.action]) : ""}
         footer={<>
           <Button variant="ghost" onClick={closeAction} disabled={saving}>{t("common:cancel")}</Button>
-          <Button variant="primary" onClick={() => void submitAction()} disabled={saving || !adminToken.trim()}>{t("actions.confirm")}</Button>
+          <Button variant="primary" onClick={() => void submitAction()} disabled={saving || !credential?.configured}>{t("actions.confirm")}</Button>
         </>}
       >
         {target ? <div className="space-y-3">
           <p className="break-all font-mono">{project} / {channel} / {target.version}</p>
           <p>{t(ACTION_DETAIL_KEYS[target.action])}</p>
-          <Field label={t("artifacts.tokenLabel")}>
-            <Input type="password" autoComplete="off" value={adminToken} disabled={saving}
-              onChange={(event) => setAdminToken(event.target.value)} />
+          <Field label={t("artifacts.reasonLabel")}>
+            <Input autoComplete="off" value={reason} disabled={saving}
+              placeholder={t("artifacts.reasonPlaceholder")}
+              onChange={(event) => setReason(event.target.value)} />
           </Field>
+          {target.action === "deprecate" ? (
+            <Field label={t("artifacts.graceLabel")}>
+              <Input type="number" min={0} value={graceSeconds} disabled={saving}
+                placeholder={t("artifacts.gracePlaceholder")}
+                onChange={(event) => setGraceSeconds(event.target.value)} />
+            </Field>
+          ) : null}
+          {!credential?.configured ? <Banner tone="warn">{credential?.guidance || t("artifacts.credentialMissingDetail")}</Banner> : null}
           {actionError ? <Banner tone="danger">{actionError}</Banner> : null}
         </div> : null}
       </Dialog>

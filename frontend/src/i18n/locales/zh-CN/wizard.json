@@ -435,7 +435,7 @@
         "面板拒绝某个操作时，要报出项目与失败检查",
         "缺失面板记录的装配仍是一个实现依赖"
       ],
-      "pending": "宝塔插件 ZIP（ha_service_guard 的版本化产物）的分发与「已安装，继续」自检入口尚未实现：待上游产物就绪。本步骤只登记主管器选择，不提供下载链接（当前没有可指的真实产物）。"
+      "pending": "宝塔插件 ZIP（ha_service_guard 的版本化产物）已随 Cupbearer 发布，下载地址：https://github.com/CoreMatch/Cupbearer/releases/tag/v1.2.0 。本步骤只登记主管器选择；「已安装，继续」的自检入口仍是实现依赖，需装好插件后回到这里确认。"
     }
   },
   "services": {

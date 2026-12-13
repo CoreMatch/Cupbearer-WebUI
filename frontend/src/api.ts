@@ -276,6 +276,13 @@ export type UpstreamErrorData = {
   field?: string;
   code?: string;
   params?: Record<string, unknown>;
+  // 镜像/交付区透传的冲突负载（契约 1.2.0）：策略应用过期 409 带当前
+  // digest 与变更字段；批准冲突带当前 plan_digest；同步在飞带 run_id。
+  current_preview_digest?: string;
+  changes?: string[];
+  plan_digest?: string;
+  run_id?: string;
+  started_at?: string;
 };
 
 export type ApiFailure = {
@@ -633,11 +640,22 @@ export const api = {
     requestEnvelope<{ data?: { distribution?: DistributionStatus } }>("/api/cupbearer/healthz", { signal }),
   distributionArtifacts: (query: URLSearchParams, signal: AbortSignal) =>
     requestEnvelope<DistributionCatalog>(`/api/distribution/artifacts?${query.toString()}`, { signal }),
-  changeArtifactState: (project: string, channel: string, version: string, action: ArtifactStateAction, adminToken: string) =>
+  // 原站发布维护（yank/unyank/deprecate/cancel-deprecate）：契约 1.2.0 起
+  // 管理凭据由后端保管，浏览器不再上送 Authorization；reason 只进面板台账。
+  changeArtifactState: (
+    project: string,
+    channel: string,
+    version: string,
+    action: ArtifactStateAction,
+    body?: { grace_seconds?: number; reason?: string },
+  ) =>
     requestEnvelope<unknown>(`/api/distribution/artifacts/${[project, channel, version, action].map(encodeURIComponent).join("/")}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify(body ?? {}),
     }),
+  // 服务端凭据保管状态（只读）：configured/来源/指纹/最近使用，绝不回显凭据。
+  distributionCredential: (signal?: AbortSignal) =>
+    requestEnvelope<DistributionCredentialStatus>("/api/distribution/credential", { signal }),
   orchestrationManifests: async () => normalizeManifests(await requestEnvelope<DeployManifests>("/api/orchestration/manifest")),
   orchestrationValidation: async () => normalizeValidation(await requestEnvelope<DeployValidation>("/api/orchestration/validation")),
   orchestrationDiscovery: async () => {
@@ -1587,6 +1605,375 @@ export type PostSetupOverview = {
   // note 说明读取边界与尚未接线的上游（结构化文案）。
   note?: BackendMessage;
 };
+
+// ---------------------------------------------------------------------------
+// 镜像专区 / 交付快照（契约 cupbearer-webui 1.2.0）
+//
+// 前端一律走本进程 /api/*，绝不直连 Cupbearer 管理端口；原站管理凭据由后端
+// 保管（/api/distribution/credential 只读状态），浏览器侧不再出现令牌输入。
+// ---------------------------------------------------------------------------
+
+// 服务端凭据保管状态：只公布 configured/来源/指纹/最近使用，绝不回显凭据值。
+export type DistributionCredentialStatus = {
+  configured: boolean;
+  source?: "server_config" | "none";
+  fingerprint?: string;
+  scope?: string;
+  last_used_at?: string;
+  last_outcome?: string;
+  guidance?: string;
+};
+
+export type MirrorFreshness = {
+  state: string; // current | stale | unknown
+  age_seconds?: number;
+  last_success_at?: string;
+  detail?: string;
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
+};
+
+export type MirrorRunSummary = {
+  run_id: string;
+  state?: string;
+  outcome_class?: string;
+  started_at?: string;
+  finished_at?: string;
+  detail?: string;
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
+};
+
+export type MirrorOverview = {
+  node_role?: string; // origin | mirror
+  managed_by?: string; // internal | external
+  config_source?: string;
+  upstream_base_url?: string;
+  exposure?: { website_enabled?: boolean; mode?: string; anonymous_reads_enabled?: boolean };
+  storage?: { used_bytes?: number; budget_bytes?: number; low_space?: boolean };
+  freshness: MirrorFreshness;
+  last_run?: MirrorRunSummary;
+  capabilities: {
+    sync_trigger?: boolean;
+    policy_edit?: boolean;
+    node_registry?: boolean;
+    origin_release_maintenance?: boolean;
+    origin_credential_held?: boolean;
+  };
+  issues?: BackendMessage[];
+};
+
+export type MirrorSyncRun = {
+  run_id: string;
+  state: string; // running | succeeded | partial | failed
+  outcome_class?: string;
+  active?: boolean;
+  trigger?: string;
+  started_at: string;
+  finished_at?: string;
+  upstream_base_url?: string;
+  scope?: { projects?: string[]; channels?: string[] };
+  progress?: { items_total?: number; items_done?: number; bytes_pulled?: number };
+  counts?: Record<string, number>;
+  failures?: { project?: string; channel?: string; version?: string; reason?: string; reason_code?: string }[];
+  detail?: string;
+  detail_code?: string;
+  detail_params?: Record<string, unknown>;
+};
+
+export type MirrorSyncRunsPage = {
+  runs: MirrorSyncRun[];
+  next_cursor?: string;
+  total?: number;
+  active_run_id?: string;
+};
+
+export type MirrorPolicyView = {
+  managed_by: string;
+  digest: string;
+  config_source?: string;
+  role?: string;
+  upstream?: Record<string, unknown>;
+  sync?: {
+    enabled?: boolean;
+    interval_seconds?: number;
+    jitter_seconds?: number;
+    check_on_startup?: boolean;
+    timeout_seconds?: number;
+    max_bytes_per_second?: number;
+    concurrency?: number;
+    min_interval_floor_seconds?: number;
+  };
+  subscriptions?: { project: string; channels?: { channel?: string; enabled?: boolean }[] }[];
+  storage?: { retain_unlisted?: boolean; allow_missing_declared?: boolean; disk_budget_bytes?: number; used_bytes?: number };
+  website?: { enabled?: boolean; exposure?: string; projects?: string[]; base_path?: string; cache_bound_seconds?: number };
+  registration?: { accepts_downstreams?: boolean; distribution_base_url?: string; default_channels?: string[]; min_poll_interval_seconds?: number; instructions?: BackendMessage };
+  next_run_at?: string;
+  last_run?: MirrorRunSummary;
+  notes?: BackendMessage[];
+};
+
+// 补丁体（预览请求体就是这个扁平补丁；应用时包在 patch 里并绑定 preview_digest）。
+export type MirrorPolicyPatch = {
+  sync?: MirrorPolicyView["sync"];
+  subscriptions?: MirrorPolicyView["subscriptions"];
+  storage?: MirrorPolicyView["storage"];
+  website?: MirrorPolicyView["website"];
+};
+
+export type MirrorPolicyPreview = {
+  digest: string;
+  changed_fields?: { field: string; before?: unknown; after?: unknown; source?: string }[];
+  storage_impact?: { extra_bytes?: number; reclaimable_bytes?: number; projected_used_bytes?: number; within_budget?: boolean };
+  publication_impact?: { stops_serving?: string[]; starts_serving?: string[]; newly_public?: string[]; newly_private?: string[] };
+  removes_local_content?: boolean;
+  requires?: { resync?: boolean; full_reconcile?: boolean; restart?: boolean };
+  reason?: string;
+  reason_code?: string;
+  can_apply: boolean;
+  blockers?: BackendMessage[];
+};
+
+export type MirrorPolicyApplyResult = {
+  policy?: MirrorPolicyView;
+  applied_at?: string;
+  sync_run?: MirrorRunSummary;
+  resync_required?: boolean;
+  detail?: string;
+  detail_code?: string;
+};
+
+export type MirrorNodeSummary = {
+  node_id: string;
+  channels?: string[];
+  created?: string;
+  revoked?: boolean;
+  last_pull_at?: string;
+  last_pull_outcome?: string;
+  public_key_fingerprint?: string;
+};
+
+// 一次性交接：node_private_key 只在这一次响应里出现（后端带 no-store）。
+export type MirrorNodeHandoff = {
+  node_id: string;
+  node_public_key?: string;
+  node_private_key?: string;
+  channels?: string[];
+  shown_once?: boolean;
+  origin_root_public_key?: string;
+  setup_guide_url?: string;
+};
+
+export type MirrorNodeDetail = {
+  node_id: string;
+  public_key?: string;
+  channels?: string[];
+  created?: string;
+  revoked?: boolean;
+  last_pull_at?: string;
+  last_pull_outcome?: string;
+  address_hint?: string;
+  revocation_preview?: {
+    loses_channels?: string[];
+    held_content_action?: string;
+    next_pull_effect?: string;
+    next_pull_effect_code?: string;
+  };
+};
+
+export type MirrorNodeRevokeResult = {
+  node_id?: string;
+  revoked?: boolean;
+  affected_nodes?: number;
+  effect?: string;
+  effect_code?: string;
+  effect_params?: Record<string, unknown>;
+};
+
+export type DeployDeliverySummary = {
+  delivery_id: string;
+  seq?: number;
+  environment?: string;
+  issued_at?: string;
+  discovered_at?: string;
+  state: string;
+  policy_decision?: string;
+  matched_rule?: string;
+  pending_reason?: string;
+  pending_reason_code?: string;
+};
+
+export type DeployExecutionRecord = {
+  id: string;
+  plan_digest?: string;
+  state: string;
+  started_at: string;
+  finished_at?: string;
+  steps?: { name?: string; state?: string; ok?: boolean; detail?: string }[];
+  notes?: string[];
+  snapshot_ids?: string[];
+  merge_job_ids?: string[];
+};
+
+export type DeployDeliveryDetail = DeployDeliverySummary & {
+  services?: string[];
+  artifacts?: { project?: string; channel?: string; version?: string; digest?: string }[];
+  plan?: { digest?: string; services?: string[]; steps?: unknown[] } & Record<string, unknown>;
+  approval?: { approved?: boolean; approved_at?: string; approved_by?: string; plan_digest?: string; comment?: string };
+  executions?: DeployExecutionRecord[];
+};
+
+export type DeploymentSnapshotSummary = {
+  snapshot_id: string;
+  project: string;
+  target?: string;
+  source_run?: string;
+  created_at?: string;
+  baseline_version?: string;
+  baseline_digest?: string;
+  protected_paths?: string[];
+  logical_size?: number;
+  physical_usage?: number;
+  availability: string; // available | expired | deleted | missing
+  unavailable_reason?: string;
+  unavailable_reason_code?: string;
+  expires_at?: string;
+  download_available: boolean;
+  delete_available: boolean;
+  action_blocked_reason?: string;
+  action_blocked_reason_code?: string;
+};
+
+export type DeploymentSnapshotsPage = {
+  snapshots: DeploymentSnapshotSummary[];
+  next_cursor?: string;
+  total?: number;
+};
+
+export type SnapshotDeleteResult = {
+  snapshot_id?: string;
+  availability?: string;
+  deleted_at?: string;
+  detail?: string;
+  detail_code?: string;
+};
+
+// --- 镜像区请求 -------------------------------------------------------------
+
+export async function mirrorOverview(signal?: AbortSignal): Promise<MirrorOverview> {
+  return requestEnvelope<MirrorOverview>("/api/mirror/overview", { signal });
+}
+
+export async function listMirrorSyncRuns(query: URLSearchParams, signal?: AbortSignal): Promise<MirrorSyncRunsPage> {
+  const page = await requestEnvelope<MirrorSyncRunsPage>(`/api/mirror/sync/runs?${query.toString()}`, { signal });
+  return { ...page, runs: page.runs ?? [] };
+}
+
+export type MirrorSyncTriggerRequest = {
+  projects?: string[];
+  channels?: string[];
+  retry_failed?: boolean;
+  force_full?: boolean;
+  reason?: string;
+};
+
+export async function triggerMirrorSync(body: MirrorSyncTriggerRequest): Promise<{ run?: MirrorSyncRun; already_active?: boolean }> {
+  return requestEnvelope<{ run?: MirrorSyncRun; already_active?: boolean }>("/api/mirror/sync/runs", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getMirrorPolicy(signal?: AbortSignal): Promise<MirrorPolicyView> {
+  return requestEnvelope<MirrorPolicyView>("/api/mirror/policy", { signal });
+}
+
+// 预览：请求体就是补丁本身（契约无 patch 包装），返回 digest 供应用绑定。
+export async function previewMirrorPolicy(patch: MirrorPolicyPatch): Promise<MirrorPolicyPreview> {
+  return requestEnvelope<MirrorPolicyPreview>("/api/mirror/policy/preview", {
+    method: "POST",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function applyMirrorPolicy(input: { patch: MirrorPolicyPatch; preview_digest: string; reason?: string }): Promise<MirrorPolicyApplyResult> {
+  return requestEnvelope<MirrorPolicyApplyResult>("/api/mirror/policy/apply", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function listMirrorNodes(signal?: AbortSignal): Promise<{ nodes: MirrorNodeSummary[]; accepts_downstreams?: boolean; credential_source?: string; total?: number; managed_by?: string; config_source?: string }> {
+  const page = await requestEnvelope<{ nodes?: MirrorNodeSummary[] }>("/api/mirror/nodes", { signal });
+  return { ...page, nodes: page.nodes ?? [] };
+}
+
+export async function registerMirrorNode(input: { node_id: string; channels?: string[]; label?: string }): Promise<MirrorNodeHandoff> {
+  return requestEnvelope<MirrorNodeHandoff>("/api/mirror/nodes", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getMirrorNodeDetail(node: string, signal?: AbortSignal): Promise<MirrorNodeDetail> {
+  return requestEnvelope<MirrorNodeDetail>(`/api/mirror/nodes/${encodeURIComponent(node)}`, { signal });
+}
+
+export async function revokeMirrorNode(node: string): Promise<MirrorNodeRevokeResult> {
+  return requestEnvelope<MirrorNodeRevokeResult>(`/api/mirror/nodes/${encodeURIComponent(node)}`, { method: "DELETE" });
+}
+
+// --- 交付记录 / 快照请求 ----------------------------------------------------
+
+export async function listDeliveries(query: URLSearchParams, signal?: AbortSignal): Promise<{ count?: number; deliveries: DeployDeliverySummary[] }> {
+  const suffix = query.toString();
+  const page = await requestEnvelope<{ deliveries?: DeployDeliverySummary[] }>(`/api/orchestration/deliveries${suffix ? `?${suffix}` : ""}`, { signal });
+  return { ...page, deliveries: page.deliveries ?? [] };
+}
+
+export async function getDelivery(id: string, signal?: AbortSignal): Promise<DeployDeliveryDetail> {
+  return requestEnvelope<DeployDeliveryDetail>(`/api/orchestration/deliveries/${encodeURIComponent(id)}`, { signal });
+}
+
+export async function approveDelivery(id: string, input: { plan_digest: string; comment?: string }): Promise<Record<string, unknown>> {
+  return requestEnvelope<Record<string, unknown>>(`/api/orchestration/deliveries/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// 应用回执的 data 是 { execution }（契约 DeliveryApplyEnvelope）。
+export async function applyDelivery(id: string): Promise<{ execution?: DeployExecutionRecord }> {
+  return requestEnvelope<{ execution?: DeployExecutionRecord }>(`/api/orchestration/deliveries/${encodeURIComponent(id)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function listSnapshots(query: URLSearchParams, signal?: AbortSignal): Promise<DeploymentSnapshotsPage> {
+  const suffix = query.toString();
+  const page = await requestEnvelope<DeploymentSnapshotsPage>(`/api/orchestration/snapshots${suffix ? `?${suffix}` : ""}`, { signal });
+  return { ...page, snapshots: page.snapshots ?? [] };
+}
+
+export async function getSnapshot(project: string, id: string, signal?: AbortSignal): Promise<DeploymentSnapshotSummary> {
+  return requestEnvelope<DeploymentSnapshotSummary>(
+    `/api/orchestration/snapshots/${encodeURIComponent(id)}?project=${encodeURIComponent(project)}`,
+    { signal },
+  );
+}
+
+export async function deleteSnapshot(project: string, id: string): Promise<SnapshotDeleteResult> {
+  return requestEnvelope<SnapshotDeleteResult>(
+    `/api/orchestration/snapshots/${encodeURIComponent(id)}?project=${encodeURIComponent(project)}`,
+    { method: "DELETE" },
+  );
+}
+
+// 下载走后端流式转发（会话门在本进程校验），交给浏览器直接打开。
+export function snapshotDownloadUrl(project: string, id: string): string {
+  return `/api/orchestration/snapshots/${encodeURIComponent(id)}/download?project=${encodeURIComponent(project)}`;
+}
 
 // 开荒后设置总览：打开页面只发生读取。
 export async function postSetupOverview(input: SettingsInput): Promise<PostSetupOverview> {

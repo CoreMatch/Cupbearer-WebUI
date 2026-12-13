@@ -37,6 +37,7 @@ self-hosting and maintenance of this service.
 | [0009](0009-armorial-first-run.md) | Armorial first-run setup | The requested behavior of the Armorial first-run flow: bare-metal and import branches, service selection, one shared settings form, per-site hosting, and the branch-specific completion receipt. |
 | [0010](0010-armorial-first-run-implementation.md) | Armorial first-run: what this panel implements | Current state against 0009: the operation ledger and branch-specific receipt, the corrected completion semantics, secret redaction, the shared settings form (four-level priority, preview, apply), service selection with SDK capability facts, and the four-source import inspector — plus the items that belong to other owners and are explicitly not implemented here. |
 | [0011](0011-frontend-i18n.md) | Frontend i18n (zh-CN + en) | i18next with zh-CN baseline; backend failure responses carry stable codes, data-embedded strings are structured `{code, params, text}`; unknown codes and upstream text fall back to the raw Chinese until keyed. |
+| [0012](0012-mirror-zone-routed-shell-credential-custody.md) | Mirror zone, delivery/snapshot views, routed shell, server-held origin credential | Top-level views are routes (`/mirrors`, `/orchestration/deliveries`, `/orchestration/snapshots`) with tabbed mirror workflows; the distribution admin token is held in server config only (no browser input, status endpoint never echoes it); digest field names, omitted observables and redaction skips are recorded judgement calls. |
 
 ## Maintenance notes
 

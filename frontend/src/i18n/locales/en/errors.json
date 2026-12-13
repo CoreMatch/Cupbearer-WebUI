@@ -15,7 +15,7 @@
   "invalid_receipt": "The completion receipt was rejected: the homepage is missing, is not an absolute http/https URL, or is the panel's own login address",
   "operation_store_failed": "The first-run operation store could not be read or written",
   "invalid_settings_request": "The shared settings request is invalid or the input cannot be resolved",
-  "stale_preview": "The preview is stale: the source configuration or input changed. Nothing was written — re-preview to continue",
+  "stale_preview": "The preview is stale; preview again",
   "settings_blocked": "The plan still carries blockers, so nothing was applied (see the blocker list)",
   "settings_failed": "The shared settings request could not be processed",
   "complete_draft_conflict": "Only an adopt-branch operation with server-recorded gaps can produce a complete-the-deployment draft",
@@ -108,7 +108,6 @@
   "settings_static_root_list_failed": "Service {{project}}'s external-hosting static publish root {{root}} cannot be listed: {{error}}",
   "settings_static_root_unreadable": "Service {{project}}'s external-hosting static publish root {{root}} is unreadable: {{error}} (finish publishing the static files, then apply)",
   "settings_write_outside_allowed_roots": "Refusing to write a file outside the allowed roots: {{path}}",
-
   "preflight_artifact_local_ok": "local_path artifact {{path}} present; checksum sidecar matches",
   "preflight_build_context_missing": "build context {{path}} missing or not a directory",
   "preflight_build_context_ok": "build context {{path}} with {{dockerfile}} present",
@@ -163,7 +162,6 @@
   "preflight_volume_writable": "volumes[{{index}}] {{host_path}} -> {{container_path}} ({{status}})",
   "preflight_workdir_not_creatable": "workdir {{path}} cannot be created: {{reason_code}}",
   "preflight_workdir_ok": "workdir {{path}} ({{status}}); created by pipeline before script registration",
-
   "container_cascade_refused_image_missing": "Cascade recreate refused: the target image no longer exists (digest {{digest}}); will not rebuild against any tag",
   "container_rollback_skipped_image_missing": "{{base}}; auto-rollback skipped: the target image no longer exists (digest {{digest}}); refusing to roll back to any other image",
   "container_rollback_target_image_missing": "The target image no longer exists: version {{version}}'s image digest {{digest}} is not on this host — refusing to roll back, will not roll back to any other image",
@@ -171,7 +169,6 @@
   "run_trigger_infra_attached": "Infrastructure network ha-infra exists: the main stack has joined it (container orchestration resolves mysql/redis by service name)",
   "run_trigger_template_only_services": "These compose services have no manifest-published image reference and run on the template's own declared image (not overridden by manifest): {{services}}",
   "run_trigger_unmatched_services": "These projects declare published image references but the compose template ({{compose_file}}) has no matching service, so they were not triggered: {{projects}}",
-
   "validate_after_file_update_count": "{{at}}: hooks.after_file_update allows at most 16 actions (current {{current}})",
   "validate_after_file_update_scope": "{{at}}: hooks.after_file_update only supports baremetal service manifests restarted by the orchestrator (manager=tinyvisor or declaring baremetal.process.panel)",
   "validate_artifact_source_invalid": "{{project}}: baremetal.artifact.source is invalid (\"{{current}}\"); supported: ci_release | local_path | grail",
@@ -276,7 +273,6 @@
   "validate_volume_container_abs": "{{project}}: container.volumes[{{index}}].container must be an absolute in-container path",
   "validate_volume_host_relative_escape": "{{project}}: container.volumes[{{index}}].host_relative must be relative to the container root (no ..)",
   "validate_volume_host_relative_required": "{{project}}: container.volumes[{{index}}].host_relative is required",
-
   "discovery_blocker_already_imported": "Already imported or declared by an existing manifest",
   "discovery_blocker_conflict_container": "Runtime evidence shows container management, conflicting with the manifest’s declared read-only import path",
   "discovery_blocker_conflict_tinyvisor": "Runtime evidence shows Tinyvisor management, conflicting with the manifest’s declared read-only import path",
@@ -335,7 +331,6 @@
   "discovery_warn_compose_read": "Failed to read Compose containers: {{cause}}",
   "discovery_warn_proc_read": "Failed to read /proc: {{cause}}",
   "discovery_warn_tinyvisor_read": "Failed to read Tinyvisor scripts: {{cause}}",
-
   "dist_admin_token_required": "admin token required",
   "dist_artifact_cursor_invalid": "invalid artifact catalog cursor",
   "dist_artifact_query_required": "valid project and channel are required",
@@ -394,7 +389,6 @@
   "dist_version_not_in_grace": "version not in grace",
   "dist_version_referenced_by_lineage": "version is referenced by lineage; cleanup refused",
   "dist_version_retired": "version was retired and cannot be republished",
-
   "panel_binary_missing": "Cupbearer WebUI binary not found: place the binary next to Cupbearer, or set webui.binary_path in the config (ignorable in container form: the panel runs as its own compose service)",
   "panel_config_write_failed": "Failed to generate the Cupbearer WebUI configuration: {{error}}",
   "panel_disabled": "webui.enabled=false",
@@ -406,13 +400,11 @@
   "panel_reused_existing": "A healthy Cupbearer WebUI is already running; reusing it directly (no second instance)",
   "panel_reused_port": "Port {{port}} already serves a healthy Cupbearer WebUI; reusing it directly",
   "panel_spawn_failed": "Failed to launch Cupbearer WebUI: {{error}}",
-
   "docker_pull_failed": "Failed to pull {{ref}}: {{cause}}",
   "docker_pull_forbidden": "No permission to pull {{ref}} (403): the namespace or repository is not open to the current account: {{cause}}",
   "docker_pull_not_found": "{{ref}} does not exist in the registry (404): one of repo/tag/digest is wrong: {{cause}}",
   "docker_pull_rate_limited": "Registry rate-limited (429): pulling {{ref}} was refused; retry later or use an authenticated identity: {{cause}}",
   "docker_pull_unauthorized": "Registry authentication failed (401): pulling {{ref}} requires docker login first, or the login session has expired: {{cause}}",
-
   "bootstrap_credential_hints_ok": "credential hints computed (read-only)",
   "bootstrap_db_admin_unreachable": "MySQL admin endpoint unreachable ({{host}}:{{port}}, account {{user}}): {{error}}",
   "bootstrap_db_app_connect_failed": "App account {{user}} cannot connect to database {{database}}: {{error}}",
@@ -593,5 +585,27 @@
   "bootstrap_validate_targets_required": "Select at least one deployment path (container / baremetal)",
   "bootstrap_validate_url_invalid": "{{value}} is not a valid URL: it must include a scheme and host, e.g. https://armorial.example.com",
   "bootstrap_webui_not_wired": "webui supervision not wired",
-  "bootstrap_webui_status_ok": "webui status"
+  "bootstrap_webui_status_ok": "webui status",
+  "invalid_mirror_request": "The mirror request was refused locally: the JSON body was unreadable or the node name contains forbidden characters",
+  "mirror_not_configured": "This node has no mirror policy (neither origin nor mirror)",
+  "mirror_policy_invalid": "The mirror policy change is invalid; nothing was written",
+  "mirror_policy_digest_mismatch": "The preview digest does not match the submitted patch; preview again",
+  "mirror_policy_preview_stale": "The policy changed; this preview is stale. Preview again before applying",
+  "mirror_managed_externally": "The mirror policy is managed externally and cannot be changed here",
+  "mirror_registration_unsupported": "This node does not accept downstream registrations",
+  "mirror_downstream_name_invalid": "Invalid downstream node name: lowercase letters, digits and hyphens only",
+  "mirror_downstream_node_not_found": "That downstream node was not found",
+  "mirror_resync_required": "A full resync is required before this change takes effect",
+  "distribution_credential_missing": "This service holds no origin admin credential, so release maintenance is unavailable",
+  "distribution_credential_invalid": "The stored origin admin credential is invalid",
+  "delivery_denied": "Upstream denied this delivery operation",
+  "delivery_expired": "This delivery has expired and can no longer be approved or applied",
+  "delivery_rate_limited": "Delivery operations are rate limited; retry shortly",
+  "snapshot_not_found": "That snapshot was not found",
+  "snapshot_project_required": "Name the project the snapshot belongs to first",
+  "snapshot_filter_invalid": "The snapshot filter is invalid",
+  "snapshot_expired": "The snapshot has expired",
+  "snapshot_in_use": "The snapshot is still referenced by a run and cannot be deleted",
+  "snapshot_download_unsupported": "This snapshot cannot be downloaded",
+  "snapshot_backend_unavailable": "The snapshot backend is unavailable"
 }

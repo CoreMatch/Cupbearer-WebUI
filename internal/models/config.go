@@ -45,6 +45,18 @@ type ServerConfig struct {
 type CupbearerConfig struct {
 	BaseURL string `yaml:"base_url" json:"base_url"`
 	Token   string `yaml:"token" json:"-"`
+	// DistributionURL 是分发节点监听器（/v1/admin/nodes 注册表所在）的可达
+	// 地址，如 http://127.0.0.1:2881。留空 = 由面板按 /api/v1/deploy/status
+	// 的 distribution.listen 字段派生（同主机换端口）。
+	DistributionURL string `yaml:"distribution_url" json:"distribution_url"`
+	// DistributionAdminToken 是原站分发管理凭据（Bearer）。契约 1.2.0 起
+	// 该凭据由面板服务端保管：发布维护（yank/unyank/deprecate）与下游节点
+	// 注册表调用时由后端注入 Authorization 头，浏览器不再上送、任何接口
+	// 不回显（json:"-"）。
+	DistributionAdminToken string `yaml:"distribution_admin_token" json:"-"`
+	// SetupGuideURL 是下游节点登记回执里给操作者的配置指引地址（可选）。
+	// 留空时面板不编造链接，回执里就不出现 setup_guide_url。
+	SetupGuideURL string `yaml:"setup_guide_url" json:"setup_guide_url,omitempty"`
 }
 
 type StateConfig struct {
@@ -55,6 +67,10 @@ type StateConfig struct {
 	// OperationsPath 是开荒操作（草稿/预览/回执）的落盘路径。
 	// 规格要求刷新按服务端草稿或 run ID 续跑，故操作状态必须落盘。
 	OperationsPath string `yaml:"operations_path" json:"operations_path"`
+	// MirrorOpsPath 是镜像专区/交付快照变更台账的落盘路径（契约 1.2.0：
+	// 触发同步、应用策略、注册/撤销节点、发布维护、批准/应用、删快照都要
+	// 在服务端留操作记录）。留空时用默认 ./data/mirror-ops.json。
+	MirrorOpsPath string `yaml:"mirror_ops_path" json:"mirror_ops_path"`
 	// ImportStagingDir 是上传导入内容的私有暂存区。预览期只读检视，
 	// 不写库、不启动服务、不生成凭据。
 	ImportStagingDir string `yaml:"import_staging_dir" json:"import_staging_dir"`
@@ -84,6 +100,7 @@ func DefaultConfig() *Config {
 			ProjectsPath:     "./data/projects.json",
 			SessionsPath:     "./data/sessions.json",
 			OperationsPath:   "./data/operations.json",
+			MirrorOpsPath:    "./data/mirror-ops.json",
 			ImportStagingDir: "./data/import-staging",
 		},
 	}

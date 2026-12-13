@@ -33,6 +33,17 @@ deployer:
   #   - 面板登录会话复用它做验证（不为面板另起账号体系）。
   # 留空时保持免登录，触发部署/回滚会返回 503。
   token: ""
+  # 分发节点监听器地址（/v1/admin/nodes 注册表所在）。留空 = 面板按
+  # /api/v1/deploy/status 返回的 distribution.listen 自动派生（同主机换端口）。
+  distribution_url: ""
+  # 原站分发管理凭据（Bearer）：下游节点注册表与原站发布维护
+  # （yank/unyank/deprecate）由后端注入该凭据访问分发管理面。
+  # 契约 cupbearer-webui 1.2.0 起由服务端保管——浏览器不再上送、
+  # 任何接口不回显（变更走服务端配置，并记入面板操作台账）。
+  distribution_admin_token: ""
+  # 下游节点登记回执里给操作者的配置指引地址（可选）。留空时面板不编造
+  # 链接，登记回执里就不出现 setup_guide_url。
+  setup_guide_url: ""
 
 state:
   projects_path: "./data/projects.json"
@@ -43,5 +54,8 @@ state:
   # 开荒操作（草稿/预览/分支回执）的落盘路径。刷新按服务端草稿或 run ID
   # 续跑，故操作状态必须落盘。
   operations_path: "./data/operations.json"
+  # 镜像专区/交付快照变更台账的落盘路径（只记操作者/动作/目标/结果等
+  # 元数据，绝不记凭据与一次性密钥）。留空 = ./data/mirror-ops.json。
+  mirror_ops_path: "./data/mirror-ops.json"
   # 上传导入内容的私有暂存区。预览期只读检视，不写库、不启动服务、不生成凭据。
   import_staging_dir: "./data/import-staging"

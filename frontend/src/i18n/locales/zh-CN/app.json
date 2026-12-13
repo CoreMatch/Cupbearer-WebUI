@@ -34,7 +34,11 @@
     "continueWizard": "继续部署向导",
     "startDeploy": "开荒部署",
     "startImport": "开荒导入",
-    "enterServices": "进入服务列表"
+    "enterServices": "进入服务列表",
+    "navWorkbench": "服务编排",
+    "navMirrors": "镜像专区",
+    "navDeliveries": "交付记录",
+    "navSnapshots": "部署快照"
   },
   "setup": {
     "unknown": "无法确认开荒状态。",

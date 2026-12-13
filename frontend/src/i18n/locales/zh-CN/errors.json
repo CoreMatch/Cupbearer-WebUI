@@ -15,7 +15,7 @@
   "invalid_receipt": "完成回执被拒绝：首页地址缺失、不是绝对 http/https 地址，或就是面板自身的登录地址",
   "operation_store_failed": "开荒操作存储读写失败",
   "invalid_settings_request": "共享设置请求无效，或输入无法解析",
-  "stale_preview": "预览已过期：源配置或输入已变化，未写入任何内容，请重新预览",
+  "stale_preview": "预览已过期，请重新预览",
   "settings_blocked": "配置方案仍有阻断项，未应用任何变更（逐项见阻断列表）",
   "settings_failed": "共享设置请求无法处理",
   "complete_draft_conflict": "只有采纳分支且有服务端缺口记录的操作才能生成补齐部署草稿",
@@ -108,7 +108,6 @@
   "settings_static_root_list_failed": "服务 {{project}} 的外部托管静态发布根 {{root}} 无法读取内容：{{error}}",
   "settings_static_root_unreadable": "服务 {{project}} 的外部托管静态发布根 {{root}} 不可读：{{error}}（先完成静态文件发布，再应用）",
   "settings_write_outside_allowed_roots": "拒绝写入允许根之外的文件: {{path}}",
-
   "preflight_artifact_local_ok": "local_path 产物 {{path}} 存在；校验旁路文件一致",
   "preflight_build_context_missing": "构建上下文 {{path}} 不存在或不是目录",
   "preflight_build_context_ok": "构建上下文 {{path}} 存在且包含 {{dockerfile}}",
@@ -163,7 +162,6 @@
   "preflight_volume_writable": "volumes[{{index}}] {{host_path}} -> {{container_path}}（{{status}}）",
   "preflight_workdir_not_creatable": "工作目录 {{path}} 无法创建：{{reason_code}}",
   "preflight_workdir_ok": "工作目录 {{path}}（{{status}}）；流水线在登记脚本前创建",
-
   "container_cascade_refused_image_missing": "cascade recreate refused: 目标镜像已不存在（摘要 {{digest}}），不会按任何标签重建",
   "container_rollback_skipped_image_missing": "{{base}}; auto-rollback skipped: 目标镜像已不存在（摘要 {{digest}}），拒绝回滚到任何其它镜像",
   "container_rollback_target_image_missing": "目标镜像已不存在：版本 {{version}} 的镜像摘要 {{digest}} 不在本机——拒绝回滚，不会回滚到任何其它镜像",
@@ -171,7 +169,6 @@
   "run_trigger_infra_attached": "基础设施网络 ha-infra 存在：主栈已挂入（容器编排按服务名解析 mysql/redis）",
   "run_trigger_template_only_services": "以下 compose 服务无清单已发布镜像引用，按模板自身声明的镜像执行（未经清单覆盖）：{{services}}",
   "run_trigger_unmatched_services": "以下项目声明了已发布镜像引用但 compose 模板（{{compose_file}}）无同名服务，未触发：{{projects}}",
-
   "validate_after_file_update_count": "{{at}}: hooks.after_file_update 最多 16 个动作（当前 {{current}}）",
   "validate_after_file_update_scope": "{{at}}: hooks.after_file_update 仅支持 baremetal 且由编排器重启（manager=tinyvisor 或声明 baremetal.process.panel）的 service 清单",
   "validate_artifact_source_invalid": "{{project}}: baremetal.artifact.source 非法（\"{{current}}\"），支持 ci_release | local_path | grail",
@@ -276,7 +273,6 @@
   "validate_volume_container_abs": "{{project}}: container.volumes[{{index}}].container 必须为容器内绝对路径",
   "validate_volume_host_relative_escape": "{{project}}: container.volumes[{{index}}].host_relative 必须为相对容器根的路径（不允许 ..）",
   "validate_volume_host_relative_required": "{{project}}: container.volumes[{{index}}].host_relative 必填",
-
   "discovery_blocker_already_imported": "已导入或已被现有清单声明",
   "discovery_blocker_conflict_container": "运行时证据显示容器管理，与清单声明的只读导入方式冲突",
   "discovery_blocker_conflict_tinyvisor": "运行时证据显示 Tinyvisor 管理，与清单声明的只读导入方式冲突",
@@ -335,7 +331,6 @@
   "discovery_warn_compose_read": "读取 Compose 容器失败：{{cause}}",
   "discovery_warn_proc_read": "读取 /proc 失败：{{cause}}",
   "discovery_warn_tinyvisor_read": "读取 Tinyvisor 脚本失败：{{cause}}",
-
   "dist_admin_token_required": "需要管理员令牌",
   "dist_artifact_cursor_invalid": "产物目录游标无效",
   "dist_artifact_query_required": "需要有效的 project 与 channel",
@@ -394,7 +389,6 @@
   "dist_version_not_in_grace": "该版本不处于宽限期",
   "dist_version_referenced_by_lineage": "该版本被 lineage 引用，拒绝清理",
   "dist_version_retired": "该版本已退役，不能重新发布",
-
   "panel_binary_missing": "未找到 Cupbearer WebUI 二进制：请把二进制放到 Cupbearer 同目录，或在配置 webui.binary_path 指定路径（容器形态可忽略：面板是独立 compose 服务）",
   "panel_config_write_failed": "生成 Cupbearer WebUI 配置失败：{{error}}",
   "panel_disabled": "webui.enabled=false",
@@ -406,13 +400,11 @@
   "panel_reused_existing": "已有健康的 Cupbearer WebUI 在运行，直接复用（不起第二份）",
   "panel_reused_port": "端口 {{port}} 已有健康的 Cupbearer WebUI，直接复用",
   "panel_spawn_failed": "拉起 Cupbearer WebUI 失败：{{error}}",
-
   "docker_pull_failed": "拉取 {{ref}} 失败: {{cause}}",
   "docker_pull_forbidden": "没有权限拉取 {{ref}}（403）：命名空间或仓库不对当前账号开放: {{cause}}",
   "docker_pull_not_found": "registry 中不存在 {{ref}}（404）：repo/tag/digest 有一个不对: {{cause}}",
   "docker_pull_rate_limited": "registry 限流（429）：拉取 {{ref}} 被拒，稍后重试或改用已认证身份: {{cause}}",
   "docker_pull_unauthorized": "registry 认证失败（401）：拉取 {{ref}} 需要先 docker login，或登录态已过期: {{cause}}",
-
   "bootstrap_credential_hints_ok": "凭据预填提示已计算（只读）",
   "bootstrap_db_admin_unreachable": "MySQL 管理口不可达（{{host}}:{{port}}，账号 {{user}}）：{{error}}",
   "bootstrap_db_app_connect_failed": "应用账号 {{user}} 连不上库 {{database}}：{{error}}",
@@ -593,5 +585,27 @@
   "bootstrap_validate_targets_required": "至少选择一条部署路径（容器 / 裸金属）",
   "bootstrap_validate_url_invalid": "{{value}} 不是合法 URL：必须带协议与主机，例如 https://armorial.example.com",
   "bootstrap_webui_not_wired": "WebUI 进程监管尚未接线",
-  "bootstrap_webui_status_ok": "WebUI 状态"
+  "bootstrap_webui_status_ok": "WebUI 状态",
+  "invalid_mirror_request": "镜像请求在本机被拒绝：请求体不是合法的 JSON 对象，或节点名含有不允许的字符",
+  "mirror_not_configured": "本节点没有镜像策略（未配置为原站或镜像）",
+  "mirror_policy_invalid": "镜像策略不合法，未做任何改动",
+  "mirror_policy_digest_mismatch": "预览摘要与提交的改动不一致，请重新预览",
+  "mirror_policy_preview_stale": "策略已变化，这次预览已过期，请重新预览后再应用",
+  "mirror_managed_externally": "镜像策略由外部管理，本面板不能改写",
+  "mirror_registration_unsupported": "本节点不接受下游登记",
+  "mirror_downstream_name_invalid": "下游节点名不合法：只允许小写字母、数字与连字符",
+  "mirror_downstream_node_not_found": "找不到该下游节点",
+  "mirror_resync_required": "改动需要一次全量重同步才能生效",
+  "distribution_credential_missing": "本服务没有保管原站管理凭据，无法执行发布维护动作",
+  "distribution_credential_invalid": "本服务保管的原站管理凭据无效",
+  "delivery_denied": "上游拒绝了这个交付操作",
+  "delivery_expired": "该交付已过期，无法再批准或应用",
+  "delivery_rate_limited": "交付操作过于频繁，请稍后重试",
+  "snapshot_not_found": "找不到该快照",
+  "snapshot_project_required": "请先指明快照所属项目",
+  "snapshot_filter_invalid": "快照筛选条件不合法",
+  "snapshot_expired": "快照已过期",
+  "snapshot_in_use": "快照仍被运行引用，暂时不能删除",
+  "snapshot_download_unsupported": "该快照不可下载",
+  "snapshot_backend_unavailable": "快照后端当前不可用"
 }
