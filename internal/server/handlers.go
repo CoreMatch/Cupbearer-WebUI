@@ -31,6 +31,29 @@ type Handler struct {
 	operationsMu sync.Mutex
 	// containerProber 是容器环境的主机探针；为空时用真实 exec 探针。
 	containerProber container.Prober
+	// mirrorOps 是镜像专区/交付快照变更的操作台账（契约 cupbearer-webui
+	// 1.2.0）。未注入时台账静默跳过（不影响代理）。
+	mirrorOps *state.MirrorOpsLog
+	// distCredMu 保护原站分发管理凭据的最近使用状态（GET
+	// /api/distribution/credential 的可观测部分，不含凭据本身）。
+	distCredMu          sync.Mutex
+	distCredLastUsed    time.Time
+	distCredLastOutcome string
+}
+
+// SetMirrorOpsLog 注入镜像专区操作台账（见 internal/state/mirrorops.go）。
+func (h *Handler) SetMirrorOpsLog(log *state.MirrorOpsLog) {
+	if log != nil {
+		h.mirrorOps = log
+	}
+}
+
+// recordCredentialUse 更新凭据最近使用状态（时间 + 结果码，不落凭据）。
+func (h *Handler) recordCredentialUse(outcome string) {
+	h.distCredMu.Lock()
+	defer h.distCredMu.Unlock()
+	h.distCredLastUsed = time.Now().UTC()
+	h.distCredLastOutcome = outcome
 }
 
 // SetContainerProber 注入容器环境探针（测试替身）；传 nil 恢复真实探针。

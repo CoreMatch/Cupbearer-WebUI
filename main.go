@@ -21,6 +21,9 @@ func main() {
 	// 部署凭据只存在于服务端：注入出站请求头，绝不出现在日志或响应中。
 	client.SetToken(cfg.Cupbearer.Token)
 	client.SetRecorder(requestLog)
+	// 原站分发管理凭据同样只存在于服务端（契约 1.2.0）：分发面地址可显式
+	// 配置，留空由后端按 deploy status 派生；凭据只注入出站头，绝不下发。
+	client.SetDistributionAdmin(cfg.Cupbearer.DistributionURL, cfg.Cupbearer.DistributionAdminToken)
 
 	store := state.NewStore(cfg.State.ProjectsPath)
 	sessions := server.NewSessionStore(cfg.State.SessionsPath)
