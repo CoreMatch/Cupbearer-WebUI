@@ -32,9 +32,20 @@ Record the reconciled contract as implemented at HEAD.
 | `POST /api/orchestration/deploy` | `POST /api/v1/deploy/run` | `X-Deploy-Token` injected server-side |
 | `POST /api/orchestration/rollback` | `POST /api/v1/deploy/rollback` | `X-Deploy-Token` injected server-side |
 | `POST /api/orchestration/container-trigger` | `POST /api/v1/deploy/container/trigger` | `X-Deploy-Token` injected server-side (stack-level, no per-project gate) |
+| `GET /api/orchestration/deliveries[/:id]`, `POST …/:id/approve`, `POST …/:id/apply` | `GET /api/v1/deploy/deliveries[/:id]`, `POST …/approve`, `POST …/apply` | reads none; writes `X-Deploy-Token` server-side (apply publishes `data.execution`) |
+| `GET /api/orchestration/snapshots[/:id]`, `DELETE …/:id`, `GET …/:id/download` | `GET /api/v1/deploy/snapshots[/:id]`, `DELETE …`, `GET …/download` | reads none; delete `X-Deploy-Token` server-side; download is streamed, never buffered |
+| `GET /api/mirror/overview`, `GET /api/mirror/sync/runs`, `POST /api/mirror/sync/runs` | mirror overview view, `GET/POST /api/v1/deploy/mirror/sync/runs` | `Bearer <distribution admin token>` injected server-side (overview is a panel-built flat view) |
+| `GET /api/mirror/policy`, `POST …/preview`, `POST …/apply` | `GET/POST /api/v1/deploy/mirror/policy[+/preview,/apply]` | `Bearer` server-side; preview body is the flat patch, apply binds `preview_digest` |
+| `GET/POST /api/mirror/nodes`, `GET/DELETE /api/mirror/nodes/:node` | `GET/POST /api/v1/deploy/mirror/nodes[/:node]`, `DELETE …` | `Bearer` server-side; register answers 200 `Cache-Control: no-store` with the one-time private key |
+| `GET /api/distribution/credential` | none (local custody status) | session-gated; publishes `configured/source/fingerprint/last_*`, never the value |
+| `POST /api/distribution/artifacts/:p/:c/:v/:action` | `POST /api/v1/distribution/artifacts/:p/:c/:v/:action` | `Bearer` server-side only — the browser has no token field; absent custody answers 503 `distribution_credential_missing` |
 
 Differences from the design-doc assumptions that matter:
 
+- Credential custody is server-side for every proxied surface. The distribution
+  admin token was briefly typed into the browser and forwarded by
+  `DistributionArtifacts`; that path is gone (Phase E) — no shipped build put it
+  in the ledger, and none sends it to the browser. See [0012](0012-mirror-zone-routed-shell-credential-custody.md).
 - The path group is `/api/v1/deploy/*`, not `/api/v1/orchestration/*`.
 - Mutation auth is the `X-Deploy-Token` request header, not
   `Authorization: Bearer`. Fail-closed: unconfigured token on the Cupbearer
