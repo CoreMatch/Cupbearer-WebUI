@@ -1,11 +1,14 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,8 +93,10 @@ func (h *Handler) recordMirrorOp(c *gin.Context, kind, action string, target map
 
 // --- 总览 ---
 
-// GetMirrorOverview 聚合专区落地态：节点角色/暴露状态、存储与新鲜度、
-// 最近同步、能力判定与待办 issues。上游缺哪块就降级哪块（不整页失败）。
+// GetMirrorOverview 聚合专区落地态（契约 MirrorOverview 是扁平视图）：
+// 节点角色/归属、暴露状态、存储、新鲜度、最近一次运行、能力判定与待办
+// issues。上游缺哪块就降级哪块（不整页失败），观测不到的键一律省略而不是
+// 猜一个值。
 func (h *Handler) GetMirrorOverview(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -99,12 +104,14 @@ func (h *Handler) GetMirrorOverview(c *gin.Context) {
 	runsRaw, runsErr := h.client.MirrorSyncRunsRaw(ctx, "?limit=5")
 	statusRaw, statusErr := h.client.DeployStatusRaw(ctx)
 
-	origin := gin.H{"node_role": "unknown"}
+	data := gin.H{"node_role": "unknown"}
 	storage := gin.H{}
 	exposure := gin.H{}
 	syncIntervalSeconds := 0
 	managedBy := ""
 	role := "unknown"
+	acceptsDownstreams := false
+	var policyLastRun map[string]any
 	issues := []gin.H{}
 
 	if policyErr == nil && len(policyRaw) > 0 {
@@ -113,158 +120,270 @@ func (h *Handler) GetMirrorOverview(c *gin.Context) {
 			if v, ok := policy["role"].(string); ok && v != "" {
 				role = v
 			}
+			data["node_role"] = role
 			if v, ok := policy["managed_by"].(string); ok {
 				managedBy = v
+				data["managed_by"] = v
 			}
-			origin["node_role"] = role
-			if v, ok := policy["managed_by"]; ok {
-				origin["managed_by"] = v
+			// config_source 只在上游 managed_by=external 时出现，且上游已保证
+			// 它是不含宿主路径的归属描述。
+			if v, ok := policy["config_source"].(string); ok && v != "" {
+				data["config_source"] = v
 			}
-			if v, ok := policy["config_source"]; ok {
-				origin["config_source"] = v
+			if up, ok := policy["upstream"].(map[string]any); ok {
+				if v, ok := up["base_url"].(string); ok && v != "" {
+					data["upstream_base_url"] = v
+				}
 			}
-			if v, ok := policy["upstream_base_url"]; ok {
-				origin["upstream_base_url"] = v
+			if v, ok := policy["registration"].(map[string]any); ok {
+				if b, ok := v["accepts_downstreams"].(bool); ok {
+					acceptsDownstreams = b
+				}
 			}
 			if v, ok := policy["storage"].(map[string]any); ok {
-				storage = filterKeys(v, "budget_bytes", "used_bytes", "low_space", "free_bytes", "max_bytes")
+				// 上游键 disk_budget_bytes → 契约 budget_bytes；low_space 上游
+				// 不报，改由运行结果 outcome_class=space_low 推导（见下）。
+				if used, ok := toFloat(v["used_bytes"]); ok {
+					storage["used_bytes"] = int64(used)
+				}
+				if budget, ok := toFloat(v["disk_budget_bytes"]); ok && budget > 0 {
+					storage["budget_bytes"] = int64(budget)
+				}
 			}
 			if v, ok := policy["website"].(map[string]any); ok {
-				for k := range v {
-					exposure[k] = v[k]
+				enabled, _ := v["enabled"].(bool)
+				exposure["website_enabled"] = enabled
+				mode, _ := v["exposure"].(string)
+				if mode == "" {
+					mode = "full"
 				}
+				if !enabled {
+					// 站点关闭时对外没有目录可读：契约枚举里的 none 就是这个事实，
+					// 不能拿配置值 upstream/limited 冒充生效暴露。
+					mode = "none"
+				}
+				exposure["mode"] = mode
+				// anonymous_reads_enabled 来自 node.public（部署配置），镜像面
+				// 不披露它：观测不到就省略，前端据此不给出匿名取件结论。
 			}
 			if v, ok := policy["sync"].(map[string]any); ok {
 				if f, ok := toFloat(v["interval_seconds"]); ok {
 					syncIntervalSeconds = int(f)
 				}
 			}
+			if lr, ok := policy["last_run"].(map[string]any); ok {
+				policyLastRun = lr
+			}
 		}
 	} else if policyErr != nil && policyErr.Status == http.StatusNotFound {
 		// 原站形态没有镜像策略：这是预期状态，不是错误。
 		role = "origin"
-		origin["node_role"] = role
+		data["node_role"] = role
 	} else if policyErr != nil && policyErr.Transport {
 		issues = append(issues, i18nMsg("cupbearer_unreachable", nil, "无法连接 Cupbearer，镜像区数据不完整。"))
 	}
 
-	// 分发监听器暴露态（enabled/listen）来自 deploy status。
+	// 分发监听器未启用时，镜像区的读面全部失去意义：这是操作员第一个要
+	// 看到的事实，放进 issues 而不是塞进契约的 exposure 对象里。
 	if statusErr == nil && len(statusRaw) > 0 {
 		var status struct {
 			Distribution struct {
-				Enabled bool   `json:"enabled"`
-				Listen  string `json:"listen"`
+				Enabled bool `json:"enabled"`
 			} `json:"distribution"`
 		}
-		if json.Unmarshal(statusRaw, &status) == nil {
-			exposure["distribution_enabled"] = status.Distribution.Enabled
-			if status.Distribution.Listen != "" {
-				exposure["distribution_listen"] = status.Distribution.Listen
-			}
+		if json.Unmarshal(statusRaw, &status) == nil && !status.Distribution.Enabled {
+			issues = append(issues, i18nMsg("distribution_disabled", nil,
+				"该实例未启用分发，镜像区没有可管理的内容；先在编排区启用分发后再回到这里。"))
 		}
 	}
 
-	syncs := gin.H{}
-	freshness := gin.H{"state": "never_synced"}
+	// 同步历史按上游 newest-first 页解析：runs / active_run_id / total。
+	// 策略视图里的 last_run 是同一份记录，历史为空时兜底。
+	var runs []map[string]any
+	activeRunID := ""
 	if runsErr == nil && len(runsRaw) > 0 {
 		var page struct {
-			Items []struct {
-				RunID       string `json:"run_id"`
-				State       string `json:"state"`
-				StartedAt   string `json:"started_at"`
-				CompletedAt string `json:"completed_at"`
-			} `json:"items"`
-			ActiveRun *struct {
-				RunID     string `json:"run_id"`
-				StartedAt string `json:"started_at"`
-			} `json:"active_run"`
+			Runs        []map[string]any `json:"runs"`
+			ActiveRunID string           `json:"active_run_id"`
 		}
 		if json.Unmarshal(runsRaw, &page) == nil {
-			if page.ActiveRun != nil {
-				syncs["active_run"] = gin.H{"run_id": page.ActiveRun.RunID, "started_at": page.ActiveRun.StartedAt}
-				freshness["state"] = "partial_available"
-			}
-			for _, item := range page.Items {
-				if item.State == "succeeded" || item.State == "partial" {
-					syncs["last_success"] = gin.H{"run_id": item.RunID, "state": item.State, "completed_at": item.CompletedAt}
-					freshness["last_sync_run_id"] = item.RunID
-					freshness["last_sync_completed_at"] = item.CompletedAt
-					if item.State == "succeeded" {
-						freshness["state"] = "current"
-						if syncIntervalSeconds > 0 {
-							if ts, err := time.Parse(time.RFC3339, item.CompletedAt); err == nil &&
-								time.Since(ts) > 3*time.Duration(syncIntervalSeconds)*time.Second {
-								freshness["state"] = "stale"
-								issues = append(issues, i18nMsg("mirror_freshness_stale", gin.H{"run_id": item.RunID}, "最近一次成功同步已超过 3 个同步周期，目录可能过期。"))
-							}
-						}
-					}
-					break
-				}
-			}
+			runs = page.Runs
+			activeRunID = page.ActiveRunID
 		}
+	} else if runsErr != nil && runsErr.Transport && len(issues) == 0 {
+		issues = append(issues, i18nMsg("cupbearer_unreachable", nil, "无法读取同步历史，新鲜度按策略视图兜底。"))
 	}
-	storageBudget := map[string]any{}
-	_ = json.Unmarshal(mustJSON(storage), &storageBudget)
-	if low, ok := storageBudget["low_space"].(bool); ok && low {
-		issues = append(issues, i18nMsg("storage_watermark_low", nil, "分发存储水位偏低，同步与发布可能随时被拒。"))
+	if len(runs) == 0 && policyLastRun != nil {
+		runs = []map[string]any{policyLastRun}
+	}
+	lastRun := func() map[string]any {
+		if len(runs) > 0 {
+			return runs[0]
+		}
+		return policyLastRun
+	}()
+	if lastRun != nil {
+		data["last_run"] = lastRun
 	}
 
-	nodes := gin.H{}
-	if h.client.DistributionAdminConfigured() {
-		if nodesRaw, nodesErr := h.client.AdminNodesListRaw(ctx); nodesErr == nil {
-			var list struct {
-				Nodes []struct {
-					Revoked bool `json:"revoked"`
-				} `json:"nodes"`
+	runState := func(run map[string]any) string { state, _ := run["state"].(string); return state }
+	runCompleted := func(run map[string]any) (time.Time, bool) {
+		value, _ := run["completed_at"].(string)
+		ts, err := time.Parse(time.RFC3339, value)
+		return ts, err == nil
+	}
+
+	freshness := gin.H{"state": "never_synced"}
+	spaceLow := false
+	for _, run := range runs {
+		if class, _ := run["outcome_class"].(string); class == "space_low" {
+			spaceLow = true
+			break
+		}
+	}
+	terminal := func() map[string]any {
+		for _, run := range runs {
+			switch runState(run) {
+			case "queued", "running":
+				continue
 			}
-			if json.Unmarshal(nodesRaw, &list) == nil {
-				active := 0
-				for _, n := range list.Nodes {
-					if !n.Revoked {
-						active++
-					}
+			return run
+		}
+		return nil
+	}()
+	switch {
+	case terminal == nil && activeRunID != "":
+		// 只有第一次同步在飞：目录部分可用，还不能断言新鲜度。
+		freshness["state"] = "partially_available"
+		freshness["detail_code"] = "mirror_sync_in_flight"
+		freshness["detail_params"] = gin.H{"run_id": activeRunID}
+	case terminal == nil:
+		// 没有任何终态运行记录：从未同步（前端据此给出「立即同步」入口）。
+	default:
+		switch runState(terminal) {
+		case "succeeded":
+			freshness["state"] = "current"
+			if ts, ok := runCompleted(terminal); ok {
+				age := int64(time.Since(ts).Seconds())
+				if age < 0 {
+					age = 0
 				}
-				nodes["registered_count"] = len(list.Nodes)
-				nodes["active_count"] = active
-				nodes["revoked_count"] = len(list.Nodes) - active
-				nodes["source"] = "origin_distribution"
+				freshness["age_seconds"] = age
+				freshness["last_success_at"] = ts.UTC().Format(time.RFC3339)
+				if syncIntervalSeconds > 0 && age > int64(3*syncIntervalSeconds) {
+					freshness["state"] = "stale"
+				}
+			}
+		case "partial":
+			// 部分成功：目录可用但不完整。
+			freshness["state"] = "partially_available"
+			if ts, ok := runCompleted(terminal); ok {
+				freshness["last_success_at"] = ts.UTC().Format(time.RFC3339)
+				age := int64(time.Since(ts).Seconds())
+				if age < 0 {
+					age = 0
+				}
+				freshness["age_seconds"] = age
+			}
+		default:
+			// 失败/取消/等待凭据：最近一次成功留下的目录已不再被维护，判为
+			// 过期，并把失败事实（detail_code/params）一起交出。
+			freshness["state"] = "never_synced"
+			for _, run := range runs {
+				if runState(run) != "succeeded" {
+					continue
+				}
+				if ts, ok := runCompleted(run); ok {
+					age := int64(time.Since(ts).Seconds())
+					if age < 0 {
+						age = 0
+					}
+					freshness["age_seconds"] = age
+					freshness["last_success_at"] = ts.UTC().Format(time.RFC3339)
+					freshness["state"] = "stale"
+				}
+				break
 			}
 		}
+		if code, _ := terminal["detail_code"].(string); code != "" {
+			freshness["detail_code"] = code
+			if params, ok := terminal["detail_params"].(map[string]any); ok && len(params) > 0 {
+				freshness["detail_params"] = params
+			}
+			if detail, _ := terminal["detail"].(string); detail != "" {
+				freshness["detail"] = detail
+			}
+		}
+		if runState(terminal) == "failed" || runState(terminal) == "awaiting_credentials" {
+			issue := i18nMsg("mirror_last_sync_failed", gin.H{"state": runState(terminal)},
+				"最近一次同步没有完成，目录已停止更新。")
+			if code, _ := terminal["detail_code"].(string); code != "" {
+				issue = i18nMsg(code, detailParamsOf(terminal), "最近一次同步没有完成，目录已停止更新。")
+			}
+			issues = append(issues, issue)
+		}
+	}
+	if freshness["state"] == "stale" {
+		issues = append(issues, i18nMsg("mirror_freshness_stale", detailParamsOf(terminal),
+			"最近一次成功同步已超过 3 个同步周期，目录可能过期。"))
+	}
+	if spaceLow {
+		storage["low_space"] = true
+		issues = append(issues, i18nMsg("mirror_storage_low_space", nil,
+			"分发存储水位不足（同步记录出现 space_low），继续同步与发布会被拒。"))
+	} else if len(storage) > 0 {
+		storage["low_space"] = false
 	}
 
 	credentialHeld := h.client.DistributionAdminConfigured()
 	if !credentialHeld {
 		if role == "origin" {
-			issues = append(issues, i18nMsg("dist_admin_token_required", gin.H{"scope": "origin"},
-				"原站发布维护（withdraw/restore/grace）需要面板服务端保管原站分发管理凭据。"))
+			issues = append(issues, i18nMsg("distribution_credential_missing", gin.H{"scope": "origin_release"},
+				"原站发布维护（yank/unyank/deprecate）需要面板服务端保管原站分发管理凭据。"))
 		} else {
-			issues = append(issues, i18nMsg("dist_admin_token_required", gin.H{"scope": "downstream"},
+			issues = append(issues, i18nMsg("distribution_credential_missing", gin.H{"scope": "downstream_registry"},
 				"下游节点注册表需要面板服务端保管原站分发管理凭据。"))
 		}
 	}
-
-	data := gin.H{
-		"origin":    origin,
-		"exposure":  exposure,
-		"syncs":     syncs,
-		"storage":   storage,
-		"freshness": freshness,
-		"nodes":     nodes,
-		"capabilities": gin.H{
-			"sync_trigger":               role == "mirror",
-			"policy_edit":                role == "mirror" && managedBy != "external",
-			"node_registry":              credentialHeld,
-			"origin_release_maintenance": credentialHeld,
-			"origin_credential_held":     credentialHeld,
-		},
-		"issues": issues,
-	}
 	if managedBy == "external" {
-		issues = append(issues, i18nMsg("mirror_managed_externally", nil, "镜像策略由外部系统管理（managed_by=external），面板只读。"))
-		data["issues"] = issues
+		issues = append(issues, i18nMsg("mirror_managed_externally", gin.H{"config_source": data["config_source"]},
+			"镜像策略由外部系统管理（managed_by=external），面板只读；请到配置归属处修改。"))
 	}
+	if credentialHeld && role == "origin" && !acceptsDownstreams && managedBy != "external" {
+		// 只有策略视图确知「本节点不接受下游登记」时才提示；观测不到就沉默，
+		// 误报比沉默更糟。
+		issues = append(issues, i18nMsg("mirror_registration_unsupported", gin.H{"role": role},
+			"本节点未开放下游登记（registration.accepts_downstreams=false），节点注册表只能只读查看。"))
+	}
+
+	data["exposure"] = exposure
+	if len(storage) > 0 {
+		data["storage"] = storage
+	}
+	data["freshness"] = freshness
+	data["capabilities"] = gin.H{
+		"sync_trigger":               role == "mirror",
+		"policy_edit":                role == "mirror" && managedBy != "external",
+		"node_registry":              credentialHeld,
+		"origin_release_maintenance": credentialHeld && role == "origin",
+		"origin_credential_held":     credentialHeld,
+	}
+	data["issues"] = issues
 	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope("mirror overview", mustJSON(data)))
+}
+
+// detailParamsOf 取一条运行记录的 detail_params（缺失时给空对象，前端无需判空）。
+func detailParamsOf(run map[string]any) gin.H {
+	out := gin.H{}
+	if run == nil {
+		return out
+	}
+	if params, ok := run["detail_params"].(map[string]any); ok {
+		for k, v := range params {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func i18nMsg(code string, params gin.H, text string) gin.H {
@@ -273,16 +392,6 @@ func i18nMsg(code string, params gin.H, text string) gin.H {
 		msg["params"] = params
 	}
 	return msg
-}
-
-func filterKeys(src map[string]any, keys ...string) gin.H {
-	out := gin.H{}
-	for _, k := range keys {
-		if v, ok := src[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 func toFloat(v any) (float64, bool) {
@@ -306,11 +415,26 @@ func mustJSON(v any) json.RawMessage {
 
 // --- 同步历史与触发 ---
 
+// ListMirrorSyncRuns 透传同步历史页（上游 newest-first，键 runs/next_cursor/
+// total/active_run_id）。契约的 limit 合法域是 1..500，上游自己只夹到 200，
+// 因此越界值在面板侧先判掉，不把非法参数喂给上游换回一个含义不明的响应。
 func (h *Handler) ListMirrorSyncRuns(c *gin.Context) {
 	query := url.Values{}
 	for _, key := range []string{"limit", "cursor", "state", "outcome_class", "project", "newer_than"} {
 		if value := c.Query(key); value != "" {
 			query.Set(key, value)
+		}
+	}
+	if raw := c.Query("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > 500 {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"code":    "invalid_limit",
+				"message": "limit 必须是 1 到 500 的整数。",
+				"data":    gin.H{"limit": raw, "min": 1, "max": 500},
+			})
+			return
 		}
 	}
 	suffix := ""
@@ -322,8 +446,10 @@ func (h *Handler) ListMirrorSyncRuns(c *gin.Context) {
 }
 
 // TriggerMirrorSync 手动触发/重试同步。面板契约形态
-// {projects, channels, reason} 映射为上游 {scope{projects,channels},
-// retry_failed, force_full}；reason 只进台账不上送。
+// 上游 POST 体是顶层 {projects, channels, retry_failed, force_full}（没有
+// scope 包装），契约形态与之一致，原样转发；reason 只进台账不上送。
+// 上游语义：在飞重叠返回 200 {run, already_active:true}，新建返回
+// 202 {run, already_active:false}。
 func (h *Handler) TriggerMirrorSync(c *gin.Context) {
 	var req struct {
 		Projects    []string `json:"projects"`
@@ -339,8 +465,11 @@ func (h *Handler) TriggerMirrorSync(c *gin.Context) {
 		}
 	}
 	body := gin.H{}
-	if len(req.Projects) > 0 || len(req.Channels) > 0 {
-		body["scope"] = gin.H{"projects": req.Projects, "channels": req.Channels}
+	if len(req.Projects) > 0 {
+		body["projects"] = req.Projects
+	}
+	if len(req.Channels) > 0 {
+		body["channels"] = req.Channels
 	}
 	if req.RetryFailed != nil {
 		body["retry_failed"] = *req.RetryFailed
@@ -390,17 +519,16 @@ func (h *Handler) GetMirrorPolicy(c *gin.Context) {
 	h.writeMirrorPassthrough(c, http.StatusOK, "mirror policy fetched", raw, uerr)
 }
 
-// PreviewMirrorPolicy 契约 {schedule, subscriptions, managed_by, notes} →
-// 上游 patch 形态 {sync, subscriptions, preview_digest, sync_now}。
-// managed_by/notes 属部署者配置，上游拒收，面板不再透传（记录在
-// knowledge 决策里）。
+// mirrorPolicyPatchBody 组装上送给主编排面的补丁体。契约 MirrorPolicyPatch
+// 与上游 policyPatchBody 同键（sync/subscriptions/storage/website），因此这里
+// 只做白名单透传：managed_by、notes、上游地址与节点身份属部署者配置，
+// 不在面板可改子集内，透传也只会换来一个 400/409。
 func mirrorPolicyPatchBody(patch map[string]any, previewDigest string, syncNow bool) gin.H {
 	body := gin.H{}
-	if v, ok := patch["schedule"]; ok {
-		body["sync"] = v
-	}
-	if v, ok := patch["subscriptions"]; ok {
-		body["subscriptions"] = v
+	for _, key := range []string{"sync", "subscriptions", "storage", "website"} {
+		if v, ok := patch[key]; ok && v != nil {
+			body[key] = v
+		}
 	}
 	if syncNow {
 		body["sync_now"] = true
@@ -411,26 +539,24 @@ func mirrorPolicyPatchBody(patch map[string]any, previewDigest string, syncNow b
 	return body
 }
 
+// PreviewMirrorPolicy 两步流的第一步：返回候选摘要（digest）与影响清单，
+// 绝不落盘。请求体即 MirrorPolicyPatch（sync/subscriptions/storage/website
+// 至少一项）。
 func (h *Handler) PreviewMirrorPolicy(c *gin.Context) {
-	var req struct {
-		Schedule      any    `json:"schedule"`
-		Subscriptions any    `json:"subscriptions"`
-		Notes         string `json:"notes"`
-		SyncNow       bool   `json:"sync_now"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil || (req.Schedule == nil && req.Subscriptions == nil) {
+	var patch map[string]any
+	if err := c.ShouldBindJSON(&patch); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_request",
-			"message": "预览请求需要 schedule 或 subscriptions 至少一项（可改子集只有调度与订阅）"})
+			"message": "预览请求体必须是策略补丁对象（sync / subscriptions / storage / website）"})
 		return
 	}
-	patch := map[string]any{}
-	if req.Schedule != nil {
-		patch["schedule"] = req.Schedule
+	body := mirrorPolicyPatchBody(patch, "", false)
+	if len(body) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "mirror_policy_invalid",
+			"message": "预览请求需要 sync/subscriptions/storage/website 至少一项",
+			"data":    gin.H{"reason": "empty_patch"}})
+		return
 	}
-	if req.Subscriptions != nil {
-		patch["subscriptions"] = req.Subscriptions
-	}
-	raw, uerr := h.client.MirrorPolicyPreviewRaw(c.Request.Context(), mirrorPolicyPatchBody(patch, "", req.SyncNow))
+	raw, uerr := h.client.MirrorPolicyPreviewRaw(c.Request.Context(), body)
 	h.recordMirrorOp(c, "policy_preview", "mirror_policy_preview", nil, uerr, nil)
 	h.writeMirrorPassthrough(c, http.StatusOK, "mirror policy preview", raw, uerr)
 }
@@ -457,6 +583,7 @@ func (h *Handler) ApplyMirrorPolicy(c *gin.Context) {
 	}
 	result := map[string]any{}
 	if uerr == nil {
+		raw = normalizePolicyApplyData(raw)
 		var echo struct {
 			SyncRun struct {
 				RunID string `json:"run_id"`
@@ -471,6 +598,23 @@ func (h *Handler) ApplyMirrorPolicy(c *gin.Context) {
 	h.writeMirrorPassthrough(c, http.StatusOK, "mirror policy applied", raw, uerr)
 }
 
+// normalizePolicyApplyData 把上游 apply 回执收敛到契约形状：宿主配置路径
+// （config_path）不出面板边界；上游键 `run` 更名为契约键 `sync_run`。
+func normalizePolicyApplyData(raw json.RawMessage) json.RawMessage {
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil || data == nil {
+		return raw
+	}
+	if _, ok := data["sync_run"]; !ok {
+		if run, exists := data["run"]; exists {
+			data["sync_run"] = run
+		}
+	}
+	delete(data, "run")
+	delete(data, "config_path")
+	return mustJSON(data)
+}
+
 // --- 下游节点注册表（分发管理面） ---
 
 func (h *Handler) ListMirrorNodes(c *gin.Context) {
@@ -479,7 +623,9 @@ func (h *Handler) ListMirrorNodes(c *gin.Context) {
 		h.writeMirrorError(c, uerr)
 		return
 	}
-	// 上游裸 JSON {"nodes":[...]}：翻译成契约的列表形态并补派生字段。
+	// 上游裸 JSON {"nodes":[...]}（NodeInfo：node_id/public_key/channels/
+	// created/revoked/last_pull_*）：投影成契约 MirrorNodeSummary，宿主侧
+	// 私钥类字段一律不出现，公钥只以指纹外显。
 	var list struct {
 		Nodes []map[string]any `json:"nodes"`
 	}
@@ -487,20 +633,27 @@ func (h *Handler) ListMirrorNodes(c *gin.Context) {
 		h.writeMirrorPassthrough(c, http.StatusOK, "mirror nodes fetched", raw, nil)
 		return
 	}
-	for _, node := range list.Nodes {
-		revoked, _ := node["revoked"].(bool)
-		switch {
-		case revoked:
-			node["status"] = "revoked"
-		case node["last_pull_at"] == nil || node["last_pull_at"] == "":
-			node["status"] = "never_synced"
-		default:
-			node["status"] = "active"
+	nodes := make([]gin.H, 0, len(list.Nodes))
+	for _, item := range list.Nodes {
+		node := gin.H{}
+		for _, key := range []string{"node_id", "channels", "created", "revoked", "last_pull_at", "last_pull_outcome"} {
+			if v, ok := item[key]; ok && v != nil && v != "" {
+				node[key] = v
+			}
 		}
-		node["last_sync_state"] = node["last_pull_outcome"]
+		if key, ok := item["public_key"].(string); ok && key != "" {
+			node["public_key_fingerprint"] = fingerprintValue(key)
+		}
+		nodes = append(nodes, node)
 	}
 	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope("mirror nodes fetched",
-		mustJSON(gin.H{"nodes": list.Nodes, "accepts_downstreams": true, "source": "origin_distribution"})))
+		mustJSON(gin.H{"nodes": nodes, "source": "origin_distribution"})))
+}
+
+// fingerprintValue 与生态同构的指纹表示（sha256 前 16 位十六进制）。
+func fingerprintValue(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return "sha256:" + hex.EncodeToString(sum[:])[:16]
 }
 
 // RegisterMirrorNode 注册下游节点。上游 RegisterNodeRequest 用 name 字段，
@@ -543,7 +696,7 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 	if err := json.Unmarshal(raw, &registered); err != nil || registered.NodeID == "" {
 		// 形状不认识时原样透传（宁可让前端看到上游事实，也不伪造回执）。
 		c.Header("Cache-Control", "no-store")
-		h.writeMirrorPassthrough(c, http.StatusCreated, "mirror node registered", raw, nil)
+		h.writeMirrorPassthrough(c, http.StatusOK, "mirror node registered", raw, nil)
 		return
 	}
 	handoff := gin.H{
@@ -551,7 +704,11 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 		"node_public_key":  registered.PublicKey,
 		"node_private_key": registered.PrivateKey,
 		"shown_once":       true,
-		"setup_guide_url":  "/setup/downstream",
+	}
+	// setup_guide_url 只在运维真的配了指引地址时出现：编造一个路径会把
+	// 操作者带到 404。
+	if h.cfg != nil && h.cfg.Cupbearer.SetupGuideURL != "" {
+		handoff["setup_guide_url"] = h.cfg.Cupbearer.SetupGuideURL
 	}
 	if len(registered.Channels) > 0 {
 		handoff["channels"] = registered.Channels
@@ -568,7 +725,8 @@ func (h *Handler) RegisterMirrorNode(c *gin.Context) {
 		}
 	}
 	c.Header("Cache-Control", "no-store")
-	c.Data(http.StatusCreated, "application/json; charset=utf-8", mustEnvelope("mirror node registered", mustJSON(gin.H{"handoff": handoff})))
+	// 契约 MirrorNodeHandoffEnvelope 的 data 就是 handoff 本身（不再包一层）。
+	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope("mirror node registered", mustJSON(handoff)))
 }
 
 func (h *Handler) GetMirrorNodeDetail(c *gin.Context) {
@@ -602,7 +760,9 @@ func (h *Handler) RevokeMirrorNode(c *gin.Context) {
 		"affected_nodes": 1,
 		"effect_code":    "mirror_node_revoked",
 		"effect":         "该节点的同步/下载认证已清除，需要重新注册并配置才能继续同步。",
+		"effect_params":  gin.H{"node_id": node},
 	}
+	// 上游裸 JSON {revoked: name} 只用于确认成功，回执字段按契约重建。
 	_ = raw
 	c.Data(http.StatusOK, "application/json; charset=utf-8", mustEnvelope("mirror node revoked", mustJSON(out)))
 }

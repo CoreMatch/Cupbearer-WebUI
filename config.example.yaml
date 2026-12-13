@@ -41,6 +41,9 @@ deployer:
   # 契约 cupbearer-webui 1.2.0 起由服务端保管——浏览器不再上送、
   # 任何接口不回显（变更走服务端配置，并记入面板操作台账）。
   distribution_admin_token: ""
+  # 下游节点登记回执里给操作者的配置指引地址（可选）。留空时面板不编造
+  # 链接，登记回执里就不出现 setup_guide_url。
+  setup_guide_url: ""
 
 state:
   projects_path: "./data/projects.json"

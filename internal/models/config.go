@@ -54,6 +54,9 @@ type CupbearerConfig struct {
 	// 注册表调用时由后端注入 Authorization 头，浏览器不再上送、任何接口
 	// 不回显（json:"-"）。
 	DistributionAdminToken string `yaml:"distribution_admin_token" json:"-"`
+	// SetupGuideURL 是下游节点登记回执里给操作者的配置指引地址（可选）。
+	// 留空时面板不编造链接，回执里就不出现 setup_guide_url。
+	SetupGuideURL string `yaml:"setup_guide_url" json:"setup_guide_url,omitempty"`
 }
 
 type StateConfig struct {

@@ -113,7 +113,22 @@ func (h *Handler) PostDeliveryApply(c *gin.Context) {
 		return
 	}
 	raw, uerr := h.client.DeliveryApplyRaw(c.Request.Context(), id, struct{}{})
-	h.recordMirrorOp(c, "delivery_apply", "delivery_apply", map[string]any{"delivery": id}, uerr, nil)
+	// 上游 apply 的 data 就是执行记录本身（ExecutionView）；契约
+	// DeliveryApplyEnvelope 要求 data.execution，因此在此包一层。
+	result := map[string]any{}
+	if uerr == nil {
+		var execution map[string]any
+		if json.Unmarshal(raw, &execution) == nil && execution != nil {
+			if execID, _ := execution["id"].(string); execID != "" {
+				result["execution_id"] = execID
+			}
+			if state, _ := execution["state"].(string); state != "" {
+				result["state"] = state
+			}
+			raw = mustJSON(gin.H{"execution": execution})
+		}
+	}
+	h.recordMirrorOp(c, "delivery_apply", "delivery_apply", map[string]any{"delivery": id}, uerr, result)
 	if uerr != nil {
 		writeUpstreamError(c, uerr)
 		return
