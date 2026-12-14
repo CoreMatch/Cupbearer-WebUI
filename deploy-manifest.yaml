@@ -69,6 +69,15 @@ facts:
   static_assets: ./frontend/dist
 
 baremetal:
+  # 受保护路径（契约 1.19.0 / 规格 §9 D4）：交付物替换前捕获为基线快照，相对
+  # 安装根 /www/wwwroot/cupbearer-webui。口径 = facts.config + facts.data_dirs
+  # （data 整树：sessions.json 等会话簿记，实测 8K）。
+  # 不纳入：frontend/（1.6M 前端静态资产，由本仓前端归档产物重建，且交付记录
+  # 每服务只能引用一个产物、前端归档尚未被任何交付引用——见台账）；
+  # current/、releases/、incoming/、.cupbearer*（编排器自有布局与记账）。
+  protected_paths:
+    - config.yaml
+    - data
   process:
     manager: aapanel
     # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板项目名沿用
