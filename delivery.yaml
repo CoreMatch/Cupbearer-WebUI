@@ -33,8 +33,11 @@ projects:
       platforms: [linux-amd64]
       artifacts:
         # 顺序即交付引用顺序：交付版本引用下面第一个匹配平台的产物（二进制）。
+        # 原点对同一版本内的平台要求「唯一且 URL 安全」，两个产物不能共用
+        # linux-amd64（否则发布被 dist_resource_platform_invalid 拒绝）；前端是
+        # 架构无关的静态归档，故用独立平台标签 static。
         - {resource: cupbearer-webui, path: build/cupbearer-webui, platform: linux-amd64}
-        - {resource: cupbearer-webui-frontend, path: build/cupbearer-webui-frontend.tar.gz, platform: linux-amd64}
+        - {resource: cupbearer-webui-frontend, path: build/cupbearer-webui-frontend.tar.gz, platform: static}
     # 代理 Cupbearer 只读面，属运行期依赖；跨服务顺序见环境清单。
     depends_on: []
     desired:
