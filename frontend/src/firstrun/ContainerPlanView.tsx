@@ -10,18 +10,21 @@
 //   - 网络与存储：容器监听与主机绑定 / 发布端口分开呈现；同伴访问走内部
 //     服务地址；持久挂载标出属主服务、容器路径与既有 / 新建主机目录或命名卷；
 //   - 确认容器编排：服务集合、镜像、端口发布、卷、外部 MySQL/Redis 连接；
-//     打开预览不做任何 pull 或 start；
+//     打开预览不做任何 pull 或 start；「应用编排」仅在探测到上游容器触发端点
+//     可用时启用，点击需二次确认，上游按清单已发布引用整栈触发（口径见 apply_note）；
 //   - 运行与交付：逐项检查点走执行账本（LedgerView），失败的 pull 重试
 //     复用已验证镜像并保留既有卷。
 //
 // 本组件是纯展示：探针与计划由调用方经 api.postContainerEnvironment /
-// api.postContainerPlan 取得后传入。
+// api.postContainerPlan 取得后传入；「应用编排」的实际触发也由调用方代理
+// （本组件只管确认交互与结果展示）。
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge, Banner, Button, Panel } from "@ha/ui";
+import { Badge, Banner, Button, Panel, Spinner, type BadgeTone } from "@ha/ui";
 import { RotateCcw } from "lucide-react";
 import { messageText } from "../api";
-import type { ContainerEnvironment, ContainerPlan } from "../api";
+import type { ContainerEnvironment, ContainerPlan, Run } from "../api";
 
 export type ContainerPlanViewProps = {
   plan: ContainerPlan | null;
@@ -31,10 +34,49 @@ export type ContainerPlanViewProps = {
   error?: string | null;
   /** 重新检测：重跑容器环境探针。 */
   onRecheck?: () => void;
+  /** 应用编排：确认后由调用方代理触发上游容器编排（整栈，见 apply_note 口径）。 */
+  onApply?: () => void;
+  /** 触发或轮询进行中。 */
+  applying?: boolean;
+  /** 触发后的运行快照（复用编排运行的展示口径）。 */
+  applyRun?: Run | null;
+  /** 触发或轮询失败的可读文案。 */
+  applyError?: string | null;
 };
 
-export function ContainerPlanView({ plan, environment = null, busy = false, error = null, onRecheck }: ContainerPlanViewProps) {
+// 上游容器触发结果的语气映射（与向导执行步同口径）。
+function outcomeTone(outcome: string): BadgeTone {
+  switch (outcome) {
+    case "triggered":
+    case "deployed":
+    case "up-to-date":
+      return "ok";
+    case "failed":
+      return "danger";
+    case "dry-run":
+      return "info";
+    case "skipped":
+    case "foreign":
+      return "warn";
+    default:
+      return "neutral";
+  }
+}
+
+export function ContainerPlanView({
+  plan,
+  environment = null,
+  busy = false,
+  error = null,
+  onRecheck,
+  onApply,
+  applying = false,
+  applyRun = null,
+  applyError = null,
+}: ContainerPlanViewProps) {
   const { t } = useTranslation("firstrun");
+  // 触发是写操作：先在本组件内确认，确认后才回调调用方。
+  const [confirming, setConfirming] = useState(false);
   const env = plan?.environment ?? environment;
   return (
     <div className="space-y-4">
@@ -193,11 +235,78 @@ export function ContainerPlanView({ plan, environment = null, busy = false, erro
               <p className="mt-2 text-xs text-ink-muted">{t("container.noBlockers")}</p>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button variant="outline" disabled>
-                {plan.apply_enabled ? t("container.applyButton") : t("container.applyButtonPending")}
-              </Button>
+              {plan.apply_enabled && onApply ? (
+                confirming ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-edge bg-surface-2 px-3 py-2">
+                    <span className="text-xs text-ink">{t("container.applyConfirmBody")}</span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={applying}
+                      onClick={() => {
+                        setConfirming(false);
+                        onApply();
+                      }}
+                    >
+                      {applying ? <Spinner size={14} aria-hidden /> : null}
+                      {applying ? t("container.applying") : t("container.applyConfirmOk")}
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={applying} onClick={() => setConfirming(false)}>
+                      {t("container.applyConfirmCancel")}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="primary" disabled={applying} onClick={() => setConfirming(true)}>
+                    {t("container.applyButton")}
+                  </Button>
+                )
+              ) : (
+                <Button variant="outline" disabled>
+                  {t("container.applyButtonPending")}
+                </Button>
+              )}
               {plan.apply_note ? <span className="text-xs text-ink-faint">{messageText(plan.apply_note)}</span> : null}
             </div>
+            {applyError ? (
+              <Banner tone="danger">
+                <span>{applyError}</span>
+              </Banner>
+            ) : null}
+            {applyRun ? (
+              <div className="mt-2 space-y-2 rounded-md border border-edge bg-surface-2 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge tone={applyRun.state === "done" ? "ok" : applyRun.state === "failed" ? "danger" : "info"}>
+                    {t(`container.applyState.${applyRun.state}`, { defaultValue: applyRun.state })}
+                  </Badge>
+                  <span className="text-ink-faint">{t("container.applyRunId", { id: applyRun.id })}</span>
+                  <span className="text-ink-faint">{t("container.applyWholeStack")}</span>
+                </div>
+                {(applyRun.note_messages ?? []).length > 0 ? (
+                  <ul className="space-y-1 text-xs text-ink-muted">
+                    {(applyRun.note_messages ?? []).map((note, index) => (
+                      <li key={`${note.code ?? "note"}-${index}`}>{messageText(note)}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                {Object.keys(applyRun.results ?? {}).length > 0 ? (
+                  <ul className="space-y-1 text-xs">
+                    {Object.entries(applyRun.results ?? {}).map(([key, result]) => (
+                      <li key={key} className="flex flex-wrap items-center gap-2">
+                        <Badge tone={outcomeTone(result.outcome)}>
+                          {t(`container.outcome.${result.outcome}`, { defaultValue: result.outcome })}
+                        </Badge>
+                        <span className="font-mono text-ink">{result.project || key}</span>
+                        {result.detail_code || result.detail ? (
+                          <span className="text-ink-muted">
+                            {messageText({ code: result.detail_code, params: result.detail_params, text: result.detail })}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
           </Panel>
 
           {/* ⑤ 运行与交付 */}

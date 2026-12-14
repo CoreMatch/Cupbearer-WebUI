@@ -45,6 +45,28 @@
     "noBlockers": "没有未解决的阻断项。",
     "applyButton": "应用编排",
     "applyButtonPending": "应用编排（待上游就绪）",
+    "applyConfirmBody": "确认触发上游容器编排？上游按清单已发布镜像引用整栈执行 compose override 与 docker compose up -d，不会只应用本次勾选的服务集合。",
+    "applyConfirmOk": "确认触发",
+    "applyConfirmCancel": "取消",
+    "applying": "触发中…",
+    "applyFailed": "容器编排触发失败",
+    "applyRunId": "运行 {{id}}",
+    "applyWholeStack": "整栈触发",
+    "applyState": {
+      "running": "进行中",
+      "done": "已完成",
+      "failed": "失败",
+      "aborted": "已中止"
+    },
+    "outcome": {
+      "triggered": "已触发",
+      "deployed": "已部署",
+      "up-to-date": "已是最新",
+      "dry-run": "演练",
+      "failed": "失败",
+      "skipped": "跳过",
+      "foreign": "非管辖（只读）"
+    },
     "runTitle": "运行与交付",
     "runStepsDefault": "pull / create / start / health / SDK 发布 / 首页交接的逐项检查点走执行账本；失败的 pull 重试复用已验证镜像并保留既有卷。"
   },
