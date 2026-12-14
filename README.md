@@ -21,6 +21,18 @@ Cupbearer WebUI gives Armorial operators one browser console for initialization,
 - [Armorial Cupbearer API contract](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — versioned integration surface
 - [Cupbearer documentation](https://wiki.mcnb.dev/deploy/) — Armorial operations guidance
 
+## Local build and tests
+
+```sh
+git submodule update --init ha-ui
+npm --prefix frontend ci
+npm --prefix frontend run build
+go test ./...
+go build -o cupbearer-webui .
+```
+
+The frontend output is in `frontend/dist`. The Go server reads `config.yaml` from its working directory. Start from [config.example.yaml](config.example.yaml) and point the backend URL to the intended Cupbearer instance.
+
 ## Boundary
 
 It does not currently orchestrate active production, guarantee zero downtime, or provide RBAC, multi-user support, or secure-by-default operation; container triggers lack automatic rollback.

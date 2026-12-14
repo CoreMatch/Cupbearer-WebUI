@@ -21,6 +21,18 @@ Cupbearer WebUI 为 Armorial 运维人员提供一个浏览器控制台，涵盖
 - [Armorial Cupbearer API 契约](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/openapi/ha-cupbearer.yaml) — 版本化集成接口
 - [Cupbearer 文档](https://wiki.mcnb.dev/deploy/) — Armorial 运维指引
 
+## 本地构建和测试
+
+```sh
+git submodule update --init ha-ui
+npm --prefix frontend ci
+npm --prefix frontend run build
+go test ./...
+go build -o cupbearer-webui .
+```
+
+前端产物在 `frontend/dist`。Go 服务读取工作目录的 `config.yaml`，可按 [config.example.yaml](config.example.yaml) 设置目标 Cupbearer 后端。
+
 ## 边界
 
 它目前不编排生产中的实际服务，不保证零停机，也不提供 RBAC、多用户支持或默认安全的运行条件；容器触发路径没有自动回滚。
