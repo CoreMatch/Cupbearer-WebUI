@@ -30,7 +30,9 @@ projects:
         - npm --prefix frontend run build
         - 'CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ./build/cupbearer-webui .'
         - tar -czf ./build/cupbearer-webui-frontend.tar.gz -C frontend/dist .
-      platforms: [linux-amd64]
+      # 环境平台是 linux-amd64，交付版本仍引用二进制；static 只为前端归档
+      # 提供合法且唯一的平台标签（产物平台必须在此列表内声明）。
+      platforms: [linux-amd64, static]
       artifacts:
         # 顺序即交付引用顺序：交付版本引用下面第一个匹配平台的产物（二进制）。
         # 原点对同一版本内的平台要求「唯一且 URL 安全」，两个产物不能共用
