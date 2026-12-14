@@ -45,6 +45,28 @@
     "noBlockers": "No unresolved blockers.",
     "applyButton": "Apply orchestration",
     "applyButtonPending": "Apply orchestration (awaiting upstream)",
+    "applyConfirmBody": "Trigger the upstream container orchestration? The upstream applies the compose override and runs docker compose up -d for the whole stack from published image references in the manifest — it will not limit itself to the services you selected.",
+    "applyConfirmOk": "Confirm trigger",
+    "applyConfirmCancel": "Cancel",
+    "applying": "Triggering…",
+    "applyFailed": "The container orchestration trigger failed",
+    "applyRunId": "Run {{id}}",
+    "applyWholeStack": "whole-stack trigger",
+    "applyState": {
+      "running": "In progress",
+      "done": "Done",
+      "failed": "Failed",
+      "aborted": "Aborted"
+    },
+    "outcome": {
+      "triggered": "Triggered",
+      "deployed": "Deployed",
+      "up-to-date": "Up to date",
+      "dry-run": "Dry run",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "foreign": "Foreign (read-only)"
+    },
     "runTitle": "Run & delivery",
     "runStepsDefault": "Per-item checkpoints for pull / create / start / health / SDK release / homepage handoff go through the run ledger; a failed pull retry reuses the verified image and keeps existing volumes."
   },

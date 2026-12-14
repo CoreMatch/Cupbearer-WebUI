@@ -66,7 +66,28 @@ type Client struct {
 	distBaseCache   string
 	distBaseCacheAt time.Time
 	distBaseCacheMu sync.Mutex
+	// triggerProbe 缓存「上游容器触发端点是否可用」的探测结论（60 秒）。
+	triggerProbe   ContainerTriggerVerdict
+	triggerProbeAt time.Time
+	triggerProbeMu sync.Mutex
 }
+
+// ContainerTriggerVerdict 是上游容器触发端点的可用性结论。
+type ContainerTriggerVerdict struct {
+	// Available 为真表示端点在位、鉴权按契约强制、本地持有部署凭据，
+	// 因此一次带凭据的真实触发有合理成功预期。
+	Available bool
+	// Reason 是稳定码（snake_case，供前端字典定位人话）；Available 为真时为空。
+	// token_missing / route_missing / orchestration_disabled / upstream_refused /
+	// upstream_unreachable / probe_inconclusive / probe_accepted_without_token
+	Reason string
+	// Status 是上游返回的 HTTP 状态码；未发起请求时为 0。
+	Status int
+}
+
+// containerTriggerProbeTTL 是容器触发面探测结论的缓存时长。计划端点在向导里会被
+// 反复刷新，每次都重探等于把只读浏览变成连环 POST。
+const containerTriggerProbeTTL = 60 * time.Second
 
 func NewClient(baseURL string) *Client {
 	return &Client{
@@ -250,6 +271,61 @@ func (c *Client) TriggerContainerDeploy(ctx context.Context) (json.RawMessage, *
 // ReleaseChannelRaw 透传全局发布通道常驻值与可选词表（只读，契约 1.11.0）。
 func (c *Client) ReleaseChannelRaw(ctx context.Context) (json.RawMessage, *UpstreamError) {
 	return c.doRaw(ctx, http.MethodGet, "/api/v1/deploy/release-channel", nil, false)
+}
+
+// ContainerTriggerProbe 探测上游 POST /api/v1/deploy/container/trigger 是否真的可用。
+//
+// 上游契约里这个端点没有请求体，也没有任何只读镜像（status/preflight 都不声明它），
+// 唯一能区分「路由在位」与「旧上游没有这个路由」的手段就是打一个 POST。这里刻意
+// **不携带部署凭据**（withAuth=false）：契约要求 deployAuth fail-closed，缺凭据的请求
+// 在鉴权中间件里就被 401/503 拒绝、走不到触发逻辑，探测本身不产生运行。
+//   - 401/403 → 路由在位且鉴权生效，带凭据的真实调用有成功预期 → Available
+//   - 404 → 上游没有这个端点（旧版本），不启用
+//   - 503 → 路由在位但上游自拒（编排面关闭 / 上游没配令牌）：点了只会失败
+//   - 2xx → 上游未按契约鉴权（本探测可能已经真触发了一次），结论不作数、不启用
+//
+// 结论缓存 containerTriggerProbeTTL，避免向导每次刷新计划都重探一次。
+func (c *Client) ContainerTriggerProbe(ctx context.Context) ContainerTriggerVerdict {
+	verdict := ContainerTriggerVerdict{}
+	if !c.TokenConfigured() {
+		// 本实例没有部署凭据：代理层只会 503 deploy_token_missing，不打扰上游。
+		verdict.Reason = "token_missing"
+		return verdict
+	}
+	c.triggerProbeMu.Lock()
+	if cached, fresh := c.triggerProbe, time.Now().Before(c.triggerProbeAt); fresh {
+		verdict = cached
+		c.triggerProbeMu.Unlock()
+		return verdict
+	}
+	c.triggerProbeMu.Unlock()
+
+	_, uerr := c.doRaw(ctx, http.MethodPost, "/api/v1/deploy/container/trigger", struct{}{}, false)
+	if uerr == nil {
+		verdict = ContainerTriggerVerdict{Status: http.StatusOK, Reason: "probe_accepted_without_token"}
+	} else if uerr.Transport {
+		verdict = ContainerTriggerVerdict{Reason: "upstream_unreachable"}
+	} else {
+		switch uerr.Status {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			verdict = ContainerTriggerVerdict{Available: true, Status: uerr.Status}
+		case http.StatusNotFound:
+			verdict = ContainerTriggerVerdict{Status: uerr.Status, Reason: "route_missing"}
+		case http.StatusServiceUnavailable:
+			verdict = ContainerTriggerVerdict{Status: uerr.Status, Reason: "upstream_refused"}
+			if strings.Contains(uerr.Message, "orchestration disabled") {
+				verdict.Reason = "orchestration_disabled"
+			}
+		default:
+			verdict = ContainerTriggerVerdict{Status: uerr.Status, Reason: "probe_inconclusive"}
+		}
+	}
+
+	c.triggerProbeMu.Lock()
+	c.triggerProbe = verdict
+	c.triggerProbeAt = time.Now().Add(containerTriggerProbeTTL)
+	c.triggerProbeMu.Unlock()
+	return verdict
 }
 
 // SetReleaseChannelRaw 写入全局发布通道（一次改全部项目，Cupbearer 侧

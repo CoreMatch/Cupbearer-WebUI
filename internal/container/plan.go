@@ -124,9 +124,20 @@ func splitLines(text string) []string {
 	return out
 }
 
+// ApplySupport 是上游容器执行面（Cupbearer 容器触发端点）的可用性结论。
+// 由 server 层探测 Cupbearer 后注入——container 包不依赖 Cupbearer 客户端，
+// 保持计划计算是纯本地只读操作。零值表示「没有探测结论」：不启用。
+type ApplySupport struct {
+	// Available 为真才允许启用「应用编排」按钮。
+	Available bool
+	// Reason 是稳定码（token_missing / route_missing / orchestration_disabled /
+	// upstream_refused / upstream_unreachable / …）；Available 为真时忽略。
+	Reason string
+}
+
 // Plan 组装「确认容器编排」计划：复用设置面的选择与预览（只读），
 // 叠加容器语义行。打开预览不做任何 pull 或 start。
-func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPlan, error) {
+func Plan(ctx context.Context, req Request, prober Prober, apply ApplySupport) (*models.ContainerPlan, error) {
 	settingsReq := settings.Request{
 		Mode:             req.Mode,
 		RootManifestPath: req.RootManifestPath,
@@ -259,13 +270,11 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 		}
 	}
 
-	// 执行支持归属 Cupbearer：选择性向导审阅的集合与挂载需要先落到
-	// compose override，再启用「应用编排」。
-	applyEnabled := false
-	applyNote := models.Msg("container_apply_note",
-		"待 Cupbearer 侧支持按审阅集合生成 compose override 后启用「应用编排」；"+
-			"现有容器触发按整栈操作，不等价于本审阅集合。", nil)
-
+	// 执行支持归属上游 Cupbearer：它的容器触发端点没有请求体，按清单已发布镜像
+	// 引用整栈触发（compose override + compose up -d），不按本审阅集合裁剪。
+	// 因此只有在探测到上游端点在位、鉴权按契约强制、且本地持有部署凭据时才启用按钮，
+	// 并把整栈口径如实写进说明；探测不通（旧上游 / 不可达 / 未配置凭据）保持不启用，
+	// 与打通前的行为一致。
 	plan := &models.ContainerPlan{
 		Revision:     revision(env, selection.Selections, preview.Revision),
 		Environment:  env,
@@ -274,8 +283,8 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 		Mounts:       mounts,
 		External:     external,
 		Blockers:     dedupeSorted(blockers),
-		ApplyEnabled: applyEnabled,
-		ApplyNote:    applyNote,
+		ApplyEnabled: apply.Available,
+		ApplyNote:    applyNote(apply, len(selection.Selections)),
 		RunStepsNote: models.Msg("container_run_steps_note",
 			"运行与交付的 pull / create / start / health / SDK 发布 / 首页交接逐项检查点走执行账本（GET /api/operations/{id}/ledger）；失败的 pull 重试复用已验证镜像并保留既有卷。", nil),
 	}
@@ -283,6 +292,36 @@ func Plan(ctx context.Context, req Request, prober Prober) (*models.ContainerPla
 		plan.Services = []models.ContainerService{}
 	}
 	return plan, nil
+}
+
+// applyNote 按上游可用性结论给出「应用编排」按钮旁的说明（稳定码 + 中文回退）。
+// 可用时必须如实说明整栈口径，不能让操作员误以为只会应用勾选集合。
+func applyNote(apply ApplySupport, services int) models.Message {
+	switch {
+	case apply.Available:
+		return models.Msg("container_apply_scope_note",
+			"上游按清单已发布镜像引用整栈触发（compose override + docker compose up -d），"+
+				"不按本审阅集合裁剪：勾选集合与 revision 只用于本地预览与台账，"+
+				"未纳入勾选的容器服务仍由上游按清单处理。",
+			map[string]any{"services": services})
+	case apply.Reason == "token_missing":
+		return models.Msg("container_apply_token_missing",
+			"本实例未配置部署凭据（cupbearer.token），无法代为触发上游容器编排；"+
+				"配置后本按钮自动启用。", nil)
+	case apply.Reason == "route_missing":
+		return models.Msg("container_apply_route_missing",
+			"上游 Cupbearer 未提供容器触发端点（该路由返回 404），需先升级上游；"+
+				"本审阅集合仅出配置计划与台账。", nil)
+	case apply.Reason == "orchestration_disabled":
+		return models.Msg("container_apply_orchestration_disabled",
+			"上游 Cupbearer 的编排面已关闭（orchestration disabled），容器触发不可用；"+
+				"本审阅集合仅出配置计划与台账。", nil)
+	default:
+		return models.Msg("container_apply_note",
+			"未探测到可用的上游容器触发端点（"+orDefault(apply.Reason, "unknown")+
+				"），保持不启用；现有容器触发按整栈操作，不等价于本审阅集合。",
+			map[string]any{"reason": orDefault(apply.Reason, "unknown")})
+	}
 }
 
 func selectionReason(sel models.ServiceSelection) models.Message {

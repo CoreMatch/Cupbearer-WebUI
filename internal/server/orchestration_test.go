@@ -34,6 +34,12 @@ type stubCupbearer struct {
 	lastChannelBody    string
 	deployReject       int             // 非 0 时 POST run 返回该状态码
 	deployRejectData   json.RawMessage // 伴随拒绝响应的 data 段
+	// deployToken 是替身上游认可的部署凭据（容器触发端点按契约强制校验它）。
+	deployToken string
+	// containerReject 非 0 时容器触发端点以该状态码拒绝；containerRejectCode 是
+	// 伴随的稳定拒绝码（契约 1.16.0 伴生）。
+	containerReject     int
+	containerRejectCode string
 }
 
 func newStubCupbearer(t *testing.T) *stubCupbearer {
@@ -165,6 +171,27 @@ func newStubCupbearer(t *testing.T) *stubCupbearer {
 	})
 	mux.HandleFunc("POST /api/v1/deploy/container/trigger", func(w http.ResponseWriter, r *http.Request) {
 		stub.lastContainerToken = r.Header.Get("X-Deploy-Token")
+		// 契约要求 deployAuth fail-closed：缺/错凭据在鉴权中间件里就被拒，
+		// 绝不进入触发逻辑（能力探测正是依赖这一点才敢打不带凭据的 POST）。
+		if stub.deployToken == "" || stub.lastContainerToken != stub.deployToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": false,
+				"message": "invalid or missing X-Deploy-Token",
+				"code":    "unauthorized",
+			})
+			return
+		}
+		if stub.containerReject != 0 {
+			w.WriteHeader(stub.containerReject)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": false,
+				"message": "rejected by stub",
+				"code":    stub.containerRejectCode,
+				"data":    map[string]any{"errors": []string{"no published image reference to orchestrate"}},
+			})
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		envelope(w, map[string]any{"id": "run-1-ct", "type": "container-trigger", "state": "running"})
 	})
@@ -206,6 +233,7 @@ type testEnv struct {
 func newTestEnv(t *testing.T, cupbearerToken string) *testEnv {
 	t.Helper()
 	stub := newStubCupbearer(t)
+	stub.deployToken = cupbearerToken // 替身上游认可的凭据（容器触发端点校验它）
 
 	cfg := models.DefaultConfig()
 	cfg.Cupbearer.BaseURL = stub.server.URL
@@ -556,6 +584,30 @@ func TestContainerTriggerForwardsToken(t *testing.T) {
 	data := decodeData(t, recorder)
 	if data["type"] != "container-trigger" {
 		t.Fatalf("run snapshot type = %v", data["type"])
+	}
+}
+
+// TestContainerTriggerRefusalKeepsStableCode 代理路由把上游拒绝规范化进既有信封：
+// 稳定码（契约 1.16.0 伴生）与上游状态原样带出，供前端字典定位人话。
+func TestContainerTriggerRefusalKeepsStableCode(t *testing.T) {
+	env := newTestEnv(t, "deploy-secret")
+	cookie := login(t, env, "deploy-secret")
+	env.stub.containerReject = http.StatusBadRequest
+	env.stub.containerRejectCode = "container_stack_no_enabled_projects"
+
+	recorder := doJSON(t, env, http.MethodPost, "/api/orchestration/container-trigger", "", cookie)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, `"code":"container_stack_no_enabled_projects"`) {
+		t.Fatalf("稳定码未透传: %s", body)
+	}
+	if !strings.Contains(body, `"upstream_status":400`) {
+		t.Fatalf("上游状态未带出: %s", body)
+	}
+	if strings.Contains(body, "deploy-secret") {
+		t.Fatal("部署凭据泄漏到浏览器")
 	}
 }
 

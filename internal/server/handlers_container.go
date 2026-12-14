@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"Cupbearer-WebUI/internal/container"
 	"github.com/gin-gonic/gin"
@@ -14,8 +16,15 @@ import (
 //
 // 运行时缺失时返回 200 与失败的前置条件：草稿保持不变，由操作员修复后
 // 重新检测；这不是传输错误。
+//
+// 计划里的 apply_enabled 由上游容器触发面探测决定（见 PostContainerPlan），
+// 实际触发复用 POST /api/orchestration/container-trigger，不新增权限面。
 
 const codeInvalidContainerRequest = "invalid_container_request"
+
+// containerTriggerProbeTimeout 是上游容器触发面探测的预算。探测失败不阻断计划，
+// 因此宁可短暂超时也不让向导卡在 30 秒的触发类超时上。
+const containerTriggerProbeTimeout = 5 * time.Second
 
 // containerProber 返回注入的探针或真实 exec 探针。
 func (h *Handler) containerProberOrDefault() container.Prober {
@@ -61,7 +70,19 @@ func (h *Handler) PostContainerPlan(c *gin.Context) {
 	}
 	ctx, cancel := container.ProbeContext()
 	defer cancel()
-	plan, err := container.Plan(ctx, container.Request(input), h.containerProberOrDefault())
+	// 「应用编排」是否可用取决于上游容器触发端点的探测结论：POST
+	// /api/orchestration/container-trigger 代理早已在位（同一会话门禁 + 部署凭据，
+	// 不扩权限面），这里只是把「上游能不能真跑」如实反映到计划里。探测用一次
+	// 不带凭据的 POST——契约要求上游 deployAuth fail-closed，故不会真触发；
+	// 任何探测不通都保持 apply_enabled=false，行为与打通前一致。
+	apply := container.ApplySupport{}
+	if h.client != nil {
+		probeCtx, probeCancel := context.WithTimeout(c.Request.Context(), containerTriggerProbeTimeout)
+		verdict := h.client.ContainerTriggerProbe(probeCtx)
+		probeCancel()
+		apply = container.ApplySupport{Available: verdict.Available, Reason: verdict.Reason}
+	}
+	plan, err := container.Plan(ctx, container.Request(input), h.containerProberOrDefault(), apply)
 	if err != nil {
 		writeSettingsError(c, err)
 		return

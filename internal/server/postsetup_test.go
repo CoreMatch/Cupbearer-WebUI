@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -186,8 +187,16 @@ func TestContainerEndpoints(t *testing.T) {
 	if err := json.Unmarshal(decodeEnvelopeData(t, rec), &plan); err != nil {
 		t.Fatalf("解析计划失败: %v", err)
 	}
-	if plan.Revision == "" || plan.ApplyEnabled {
-		t.Errorf("计划应带修订号且默认不启用应用编排: %+v", plan)
+	if plan.Revision == "" {
+		t.Errorf("计划应带修订号: %+v", plan)
+	}
+	// 本例未配置部署凭据（token 为空）：探测根本不必到达上游即判定不可用，
+	// 行为与打通前一致——不启用「应用编排」。
+	if plan.ApplyEnabled {
+		t.Errorf("未配置部署凭据时不得启用应用编排: %+v", plan.ApplyNote)
+	}
+	if plan.ApplyNote.Code != "container_apply_token_missing" {
+		t.Errorf("未配置凭据应给出 container_apply_token_missing，得到 %s", plan.ApplyNote.Code)
 	}
 	blocked := false
 	for _, row := range plan.Services {
@@ -197,5 +206,97 @@ func TestContainerEndpoints(t *testing.T) {
 	}
 	if !blocked {
 		t.Errorf("缺父级发布元数据时服务行必须阻断: %+v", plan.Services)
+	}
+}
+
+// TestContainerPlanApplyEnabledFollowsUpstreamProbe 打通「应用编排」的后端置位：
+// 只有上游容器触发端点在位且按契约强制鉴权（不带凭据被 401 拒）才启用；路由缺失、
+// 编排面关闭、上游不可达都保持不启用，并给出各自的说明码。计划端点是只读的，
+// 探测绝不允许携带部署凭据——携带即等于真触发。
+func TestContainerPlanApplyEnabledFollowsUpstreamProbe(t *testing.T) {
+	sourceRoot, _ := gapsFixture(t)
+	cases := []struct {
+		name        string
+		behavior    string // present / route_missing / orchestration_disabled / absent
+		wantEnabled bool
+		wantCode    string
+	}{
+		{"上游端点在位", "present", true, "container_apply_scope_note"},
+		{"旧上游没有该端点", "route_missing", false, "container_apply_route_missing"},
+		{"上游编排面关闭", "orchestration_disabled", false, "container_apply_orchestration_disabled"},
+		{"上游不可达", "absent", false, "container_apply_note"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				lastToken string
+				hits      int
+			)
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v1/deploy/container/trigger", func(w http.ResponseWriter, r *http.Request) {
+				hits++
+				lastToken = r.Header.Get("X-Deploy-Token")
+				w.Header().Set("Content-Type", "application/json")
+				switch tc.behavior {
+				case "route_missing":
+					w.WriteHeader(http.StatusNotFound)
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "404 page not found"})
+				case "orchestration_disabled":
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "orchestration disabled"})
+				default:
+					// deployAuth fail-closed：缺凭据一律拒绝，绝不进入触发逻辑。
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"success": false,
+						"message": "invalid or missing X-Deploy-Token",
+						"code":    "unauthorized",
+					})
+				}
+			})
+			stub := httptest.NewServer(mux)
+			defer stub.Close()
+			upstream := stub.URL
+			if tc.behavior == "absent" {
+				upstream = "http://127.0.0.1:1"
+			}
+
+			cfg := newOperationsConfig(t, upstream, "deploy-secret")
+			router := postSetupRouter(t, cfg)
+			rec := postJSONMsg(t, router, "/api/container/plan", map[string]any{
+				"mode":              "baremetal",
+				"source_root":       sourceRoot,
+				"selected_projects": []string{"skin-service"},
+				"project_name":      "armorial",
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("plan 状态码 = %d body=%s", rec.Code, rec.Body.String())
+			}
+			var plan models.ContainerPlan
+			if err := json.Unmarshal(decodeEnvelopeData(t, rec), &plan); err != nil {
+				t.Fatalf("解析计划失败: %v", err)
+			}
+			if plan.ApplyEnabled != tc.wantEnabled {
+				t.Errorf("ApplyEnabled = %v，期望 %v（说明 %+v）", plan.ApplyEnabled, tc.wantEnabled, plan.ApplyNote)
+			}
+			if plan.ApplyNote.Code != tc.wantCode {
+				t.Errorf("ApplyNote.Code = %s，期望 %s", plan.ApplyNote.Code, tc.wantCode)
+			}
+			if plan.ApplyNote.Text == "" {
+				t.Error("ApplyNote 必须给出中文回退文案")
+			}
+			if strings.Contains(rec.Body.String(), "deploy-secret") {
+				t.Fatal("部署凭据泄漏到浏览器")
+			}
+			if tc.behavior == "absent" {
+				return
+			}
+			if hits != 1 {
+				t.Errorf("探测应命中上游容器触发端点一次，实际 %d 次", hits)
+			}
+			if lastToken != "" {
+				t.Error("探测不得携带部署凭据")
+			}
+		})
 	}
 }
