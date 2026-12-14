@@ -146,7 +146,7 @@ func TestEnvironmentProbesAndCollision(t *testing.T) {
 
 func TestPlanBlocksMissingImagesButKeepsBaseWebUI(t *testing.T) {
 	dir := fixture(t)
-	plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""))
+	plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""), noApplySupport())
 	if err != nil {
 		t.Fatalf("plan failed: %v", err)
 	}
@@ -166,7 +166,10 @@ func TestPlanBlocksMissingImagesButKeepsBaseWebUI(t *testing.T) {
 		t.Errorf("基础静态 WebUI 应标记产物与托管去处（SDK Handler 缺席也不受阻于镜像行）")
 	}
 	if plan.ApplyEnabled {
-		t.Errorf("选择性容器执行支持未就绪前不得启用「应用编排」")
+		t.Errorf("未探测到上游容器触发面时不得启用「应用编排」")
+	}
+	if plan.ApplyNote.Code != "container_apply_note" {
+		t.Errorf("探测不通时应沿用向后兼容的说明码，得到 %s", plan.ApplyNote.Code)
 	}
 	if plan.ApplyNote.Text == "" || plan.RunStepsNote.Text == "" {
 		t.Errorf("应说明应用编排与运行交付的边界")
@@ -179,7 +182,7 @@ func TestPlanBlocksMissingImagesButKeepsBaseWebUI(t *testing.T) {
 
 func TestPlanSeparatesPortsAndReusesVolumes(t *testing.T) {
 	dir := fixture(t)
-	plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", "armorial_var-lib-armorial-core\n"))
+	plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", "armorial_var-lib-armorial-core\n"), noApplySupport())
 	if err != nil {
 		t.Fatalf("plan failed: %v", err)
 	}
@@ -220,18 +223,18 @@ func TestPlanSeparatesPortsAndReusesVolumes(t *testing.T) {
 
 func TestPlanRevisionTracksInputs(t *testing.T) {
 	dir := fixture(t)
-	first, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""))
+	first, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""), noApplySupport())
 	if err != nil {
 		t.Fatalf("plan failed: %v", err)
 	}
-	second, err := container.Plan(context.Background(), request(dir, "armorial-2"), healthyProber("", ""))
+	second, err := container.Plan(context.Background(), request(dir, "armorial-2"), healthyProber("", ""), noApplySupport())
 	if err != nil {
 		t.Fatalf("plan failed: %v", err)
 	}
 	if first.Revision == second.Revision {
 		t.Errorf("项目名变化必须使计划修订失效")
 	}
-	third, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("armorial-x-1", ""))
+	third, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("armorial-x-1", ""), noApplySupport())
 	if err != nil {
 		t.Fatalf("plan failed: %v", err)
 	}
@@ -245,7 +248,7 @@ func TestPlanRevisionTracksInputs(t *testing.T) {
 
 func TestPlanRuntimeMissingKeepsDraftIntact(t *testing.T) {
 	dir := fixture(t)
-	plan, err := container.Plan(context.Background(), request(dir, "armorial"), brokenDockerProber())
+	plan, err := container.Plan(context.Background(), request(dir, "armorial"), brokenDockerProber(), noApplySupport())
 	if err != nil {
 		t.Fatalf("运行时缺失不是传输错误: %v", err)
 	}
@@ -254,4 +257,59 @@ func TestPlanRuntimeMissingKeepsDraftIntact(t *testing.T) {
 	}
 	// 探针只读：不得出现任何 mutating 命令。
 	// （ExecProber 才触达主机；fake 记录调用即可核验。）
+}
+
+// noApplySupport 是「没有上游探测结论」的零值：与打通前行为一致，不启用。
+func noApplySupport() container.ApplySupport { return container.ApplySupport{} }
+
+// TestPlanApplyEnabledFollowsUpstreamSupport 核验置位口径：只有探测到上游容器触发
+// 端点可用才启用；每种不可用原因给出各自的稳定码，且探测不通沿用向后兼容的说明。
+func TestPlanApplyEnabledFollowsUpstreamSupport(t *testing.T) {
+	dir := fixture(t)
+	cases := []struct {
+		name        string
+		apply       container.ApplySupport
+		wantEnabled bool
+		wantCode    string
+	}{
+		{"上游端点在位", container.ApplySupport{Available: true}, true, "container_apply_scope_note"},
+		{"未配置部署凭据", container.ApplySupport{Reason: "token_missing"}, false, "container_apply_token_missing"},
+		{"旧上游没有该端点", container.ApplySupport{Reason: "route_missing"}, false, "container_apply_route_missing"},
+		{"上游编排面关闭", container.ApplySupport{Reason: "orchestration_disabled"}, false, "container_apply_orchestration_disabled"},
+		{"上游不可达", container.ApplySupport{Reason: "upstream_unreachable"}, false, "container_apply_note"},
+		{"无探测结论", container.ApplySupport{}, false, "container_apply_note"},
+	}
+	for _, tc := range cases {
+		plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""), tc.apply)
+		if err != nil {
+			t.Fatalf("%s: plan failed: %v", tc.name, err)
+		}
+		if plan.ApplyEnabled != tc.wantEnabled {
+			t.Errorf("%s: ApplyEnabled = %v，期望 %v", tc.name, plan.ApplyEnabled, tc.wantEnabled)
+		}
+		if plan.ApplyNote.Code != tc.wantCode {
+			t.Errorf("%s: ApplyNote.Code = %s，期望 %s", tc.name, plan.ApplyNote.Code, tc.wantCode)
+		}
+		if plan.ApplyNote.Text == "" {
+			t.Errorf("%s: ApplyNote 必须给出中文回退文案", tc.name)
+		}
+	}
+}
+
+// TestPlanApplyNoteStatesWholeStackScope 核验启用时的文案不臆造能力：上游端点没有
+// 请求体，按清单整栈触发，审阅集合只用于本地预览与台账。
+func TestPlanApplyNoteStatesWholeStackScope(t *testing.T) {
+	dir := fixture(t)
+	plan, err := container.Plan(context.Background(), request(dir, "armorial"), healthyProber("", ""),
+		container.ApplySupport{Available: true})
+	if err != nil {
+		t.Fatalf("plan failed: %v", err)
+	}
+	text := plan.ApplyNote.Text
+	if !strings.Contains(text, "整栈") {
+		t.Errorf("启用时必须如实说明整栈触发口径: %q", text)
+	}
+	if plan.ApplyNote.Params["services"] == nil {
+		t.Errorf("说明应带审阅服务数: %+v", plan.ApplyNote.Params)
+	}
 }
