@@ -613,5 +613,21 @@
   "snapshot_expired": "快照已过期",
   "snapshot_in_use": "快照仍被运行引用，暂时不能删除",
   "snapshot_download_unsupported": "该快照不可下载",
-  "snapshot_backend_unavailable": "快照后端当前不可用"
+  "snapshot_backend_unavailable": "快照后端当前不可用",
+  "operator_token_missing": "本实例未配置操作员凭据（cupbearer.operator_token），无法执行站点采纳/退役批准",
+  "site_not_found": "找不到该站点（{{site}}）",
+  "site_binding_missing": "环境缺少站点 {{site}} 的目标绑定（{{source}}），站点管理已阻断，请先刷新目标清单",
+  "site_capability_unsupported": "目标面板/插件（{{provider}}）缺少已验证的 {{capability}} 能力，站点 {{site}} 的该操作被禁用",
+  "site_ownership_conflict": "站点 {{site}} 归属冲突：{{reason}}（批准不能越过归属阻断）",
+  "site_domain_conflict": "域名 {{domain}} 已被 {{holder}} 绑定或违反标签边界策略（站点 {{site}}）",
+  "site_policy_denied": "站点 {{site}} 的动作 {{action}} 不在目标允许策略内（{{rule}}）",
+  "site_approval_required": "站点 {{site}} 的计划等待操作员批准（{{plan_digest}}）；部署凭据或 CI 标记不能替代批准",
+  "site_plan_stale": "站点 {{site}} 的计划已过期（期望 {{expected}}，当前 {{actual}}）：请重新预览并重新批准",
+  "site_archive_unsafe": "站点 {{site}} 的归档违反暂存安全规则：{{reason}}（条目 {{entry}}）",
+  "site_tls_invalid": "证书材料被拒绝：请核对证书链完整、私钥匹配且未加密、日期有效、域名覆盖与颁发者信任",
+  "site_verify_failed": "站点 {{site}} 校验未通过：{{host}}{{path}}",
+  "site_recovery_failed": "站点 {{site}} 回滚未能恢复并验证先前状态（步骤 {{step}}）：已报告实际服务状态并阻止进一步自动变更",
+  "site_removal_unsafe": "站点 {{site}} 退役被阻断：{{reason}}",
+  "site_producer_conflict": "站点 {{site}} 与生产者 {{producer}} 的绑定冲突：需先显式迁移或退役",
+  "site_busy": "站点 {{site}} 有串行化操作正在进行，请稍后重试"
 }

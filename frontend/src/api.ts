@@ -1990,3 +1990,163 @@ export async function postSetupOverview(input: SettingsInput): Promise<PostSetup
     runs: overview.runs ?? [],
   };
 }
+
+// --- 静态站点面（契约 cupbearer-webui 1.4.0 `/api/orchestration/sites*`）-----
+// 形状镜像 ha-cupbearer.yaml 的 DeploySiteView / DeploySiteDetail /
+// DeploySiteTLSView / DeploySiteVerifyResult；TLS 只含公共元数据，
+// 私钥材料绝不出现在任何响应类型里。
+
+export type SiteTLSView = {
+  mode?: string; // http | existing | uploaded
+  cert_ref?: string;
+  fingerprint?: string;
+  issuer?: string;
+  subject?: string;
+  names?: string[];
+  not_before?: string;
+  not_after?: string;
+  redirect_https?: boolean;
+};
+
+export type SiteSummary = {
+  service_id: string;
+  content_source: string; // grail | producer
+  ownership: string; // owned | foreign | absent | pending
+  state: string; // healthy | degraded | pending | unmanaged | retired
+  panel_id?: number;
+  panel_name?: string;
+  primary_domain?: string;
+  aliases?: string[];
+  install_root?: string;
+  active_release?: string;
+  tls?: SiteTLSView;
+  pending_reason?: string;
+  pending_reason_code?: string;
+  pending_reason_params?: Record<string, unknown>;
+  last_verified_at?: string;
+};
+
+export type SiteDiffEntry = { field?: string; observed?: string; desired?: string; action?: string };
+
+export type SiteRelease = { digest?: string; verified_at?: string; active?: boolean; size_bytes?: number };
+
+export type SiteBlocker = { code?: string; params?: Record<string, unknown>; detail?: string };
+
+export type SiteDetail = SiteSummary & {
+  desired?: {
+    routing?: string;
+    index?: string;
+    redirects?: { from?: string; to?: string; status?: number }[];
+    probes?: { path?: string; status?: number; file?: string }[];
+    depends_on?: string[];
+    tls?: { mode?: string; cert_ref?: string; redirect_https?: boolean };
+    intent?: string; // present | retire
+  };
+  observed?: {
+    panel_id?: number;
+    domains?: string[];
+    root?: string;
+    run_path?: string;
+    handlers?: string[];
+    overrides_allowed?: boolean;
+    redirect_https?: boolean;
+    tls_fingerprint?: string;
+  };
+  diff?: SiteDiffEntry[];
+  releases?: SiteRelease[];
+  rollback_candidate?: string;
+  blockers?: SiteBlocker[];
+  plan?: { digest?: string } & Record<string, unknown>;
+  approval?: {
+    required?: boolean;
+    approved?: boolean;
+    plan_digest?: string;
+    approved_at?: string;
+    approved_by?: string;
+    comment?: string;
+  };
+  executions?: DeployExecutionRecord[];
+};
+
+export type SiteVerifyResult = {
+  service_id: string;
+  checked_at?: string;
+  pass: boolean;
+  results: {
+    host?: string;
+    path?: string;
+    expected_status?: number;
+    actual_status?: number;
+    content_match?: boolean;
+    pass?: boolean;
+    detail?: string;
+  }[];
+};
+
+// operator_configured 是服务端凭据保管状态（cupbearer.operator_token 已
+// 配置），UI 的采纳/退役/批准控件门控与后端动作门控同一判定。
+export async function listSites(signal?: AbortSignal): Promise<{ count?: number; sites: SiteSummary[]; operator_configured?: boolean }> {
+  const page = await requestEnvelope<{ count?: number; sites?: SiteSummary[]; operator_configured?: boolean }>("/api/orchestration/sites", { signal });
+  return { ...page, sites: page.sites ?? [] };
+}
+
+export async function getSite(id: string, signal?: AbortSignal): Promise<SiteDetail> {
+  return requestEnvelope<SiteDetail>(`/api/orchestration/sites/${encodeURIComponent(id)}`, { signal });
+}
+
+// adopt/retire 共用的既有身份声明：panel_id 必填（正整数，绝不分配新 ID）。
+export type SiteIdentityInput = { panel_id: number; expected_root?: string; expected_domains?: string[] };
+
+export async function adoptSite(id: string, input: SiteIdentityInput): Promise<Record<string, unknown>> {
+  return requestEnvelope<Record<string, unknown>>(`/api/orchestration/sites/${encodeURIComponent(id)}/adopt`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function retireSite(id: string, input: SiteIdentityInput): Promise<Record<string, unknown>> {
+  return requestEnvelope<Record<string, unknown>>(`/api/orchestration/sites/${encodeURIComponent(id)}/retire`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// 批准绑定操作员看到的 plan_digest；计划已变时上游 409 site_plan_stale。
+export async function approveSite(id: string, input: { plan_digest: string; comment?: string }): Promise<Record<string, unknown>> {
+  return requestEnvelope<Record<string, unknown>>(`/api/orchestration/sites/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// apply/rollback 回执的 data 是 { execution }（契约 SiteApplyEnvelope）。
+export async function applySite(id: string): Promise<{ execution?: DeployExecutionRecord }> {
+  return requestEnvelope<{ execution?: DeployExecutionRecord }>(`/api/orchestration/sites/${encodeURIComponent(id)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function rollbackSite(id: string, to?: string): Promise<{ execution?: DeployExecutionRecord }> {
+  return requestEnvelope<{ execution?: DeployExecutionRecord }>(`/api/orchestration/sites/${encodeURIComponent(id)}/rollback`, {
+    method: "POST",
+    body: JSON.stringify(to ? { to } : {}),
+  });
+}
+
+// 证书安装：请求体一次性流式转发（≤64 KiB），失败不自动重试；响应只含
+// 公共元数据（代理层已脱敏）。调用方提交后必须立即清空私钥表单。
+export async function uploadSiteCertificate(id: string, input: { cert_pem: string; key_pem: string; redirect_https?: boolean }): Promise<Record<string, unknown>> {
+  return requestEnvelope<Record<string, unknown>>(`/api/orchestration/sites/${encodeURIComponent(id)}/certificate`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifySite(id: string): Promise<SiteVerifyResult> {
+  const result = await requestEnvelope<SiteVerifyResult>(`/api/orchestration/sites/${encodeURIComponent(id)}/verify`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  return { ...result, results: result.results ?? [] };
+}

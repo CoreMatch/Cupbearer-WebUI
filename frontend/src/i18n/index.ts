@@ -11,6 +11,7 @@ import zhCNApi from "./locales/zh-CN/api.json";
 import zhCNErrors from "./locales/zh-CN/errors.json";
 import zhCNMirror from "./locales/zh-CN/mirror.json";
 import zhCNDelivery from "./locales/zh-CN/delivery.json";
+import zhCNSites from "./locales/zh-CN/sites.json";
 import enApp from "./locales/en/app.json";
 import enCommon from "./locales/en/common.json";
 import enWizard from "./locales/en/wizard.json";
@@ -20,6 +21,7 @@ import enApi from "./locales/en/api.json";
 import enErrors from "./locales/en/errors.json";
 import enMirror from "./locales/en/mirror.json";
 import enDelivery from "./locales/en/delivery.json";
+import enSites from "./locales/en/sites.json";
 
 export const SUPPORTED_LANGS = ["zh-CN", "en"] as const;
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
@@ -35,6 +37,8 @@ export const NAMESPACES = [
   // 镜像专区与交付/快照视图（Phase E）自成一组命名空间。
   "mirror",
   "delivery",
+  // 静态站点专区（Stage 4）。
+  "sites",
 ] as const;
 
 export const STORAGE_LANG_KEY = "cupbearer-webui.lang";
@@ -54,6 +58,7 @@ void i18n
         errors: zhCNErrors,
         mirror: zhCNMirror,
         delivery: zhCNDelivery,
+        sites: zhCNSites,
       },
       en: {
         app: enApp,
@@ -65,6 +70,7 @@ void i18n
         errors: enErrors,
         mirror: enMirror,
         delivery: enDelivery,
+        sites: enSites,
       },
     },
     supportedLngs: SUPPORTED_LANGS,
