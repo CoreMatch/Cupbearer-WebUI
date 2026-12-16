@@ -38,6 +38,17 @@ body {
   background-color: #f9d6af;
 }
 
+/* Family control geometry (spec §3): primary buttons pill, 44px default /
+   20px inline padding; dense (sm, h-9) keeps 36px. Scoped overrides so the
+   shared desktop ha-ui Button stays untouched. */
+.cupbearer-web button.bg-accent {
+  border-radius: 999px;
+}
+.cupbearer-web button.bg-accent:not(.h-9) {
+  height: 44px;
+  padding-inline: 20px;
+}
+
 /* Focus: 2px ring + 2px gap in the action color. */
 .cupbearer-web :focus-visible {
   outline: 2px solid var(--ha-accent);
