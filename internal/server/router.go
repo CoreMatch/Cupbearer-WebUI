@@ -106,6 +106,17 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 			orchestration.GET("/snapshots/:snapshot", handler.GetSnapshot)
 			orchestration.DELETE("/snapshots/:snapshot", handler.DeleteSnapshot)
 			orchestration.GET("/snapshots/:snapshot/download", handler.DownloadSnapshotArchive)
+			// 静态站点面（契约 1.4.0）：只读清单/详情 + 操作员采纳/批准/
+			// 应用/证书/回滚/退役/校验（凭据边界见 handlers_sites.go）。
+			orchestration.GET("/sites", handler.GetSites)
+			orchestration.GET("/sites/:site", handler.GetSite)
+			orchestration.POST("/sites/:site/adopt", handler.PostSiteAdopt)
+			orchestration.POST("/sites/:site/approve", handler.PostSiteApprove)
+			orchestration.POST("/sites/:site/apply", handler.PostSiteApply)
+			orchestration.POST("/sites/:site/certificate", handler.PostSiteCertificate)
+			orchestration.POST("/sites/:site/rollback", handler.PostSiteRollback)
+			orchestration.POST("/sites/:site/retire", handler.PostSiteRetire)
+			orchestration.POST("/sites/:site/verify", handler.PostSiteVerify)
 		}
 
 		// 首次运行初始化向导（一键开荒）：透传 Cupbearer bootstrap 层。

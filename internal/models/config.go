@@ -57,6 +57,12 @@ type CupbearerConfig struct {
 	// SetupGuideURL 是下游节点登记回执里给操作者的配置指引地址（可选）。
 	// 留空时面板不编造链接，回执里就不出现 setup_guide_url。
 	SetupGuideURL string `yaml:"setup_guide_url" json:"setup_guide_url,omitempty"`
+	// OperatorToken 是站点采纳/退役批准的操作员凭据（契约 cupbearer-webui
+	// 1.4.0，上游 ha-cupbearer operatorToken 方案）。与部署凭据相互独立：
+	// 普通登录/部署权限不能替代它。服务端保管、出站注入 X-Operator-Token，
+	// 绝不下发浏览器（json:"-"）；未配置时相关动作 fail-closed（503
+	// operator_token_missing），UI 控件按同一判定禁用。
+	OperatorToken string `yaml:"operator_token" json:"-"`
 }
 
 type StateConfig struct {

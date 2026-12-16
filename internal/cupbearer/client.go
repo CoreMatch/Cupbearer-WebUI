@@ -56,6 +56,9 @@ type Client struct {
 	token      string
 	httpClient *http.Client
 	recorder   RequestRecorder
+	// operatorToken 是站点采纳/退役批准的操作员凭据（独立于部署凭据）：
+	// 服务端保管，仅注入出站 X-Operator-Token，绝不下发浏览器或写日志。
+	operatorToken string
 	// 分发管理面（镜像专区需要）：distributionURL 为分发节点监听器地址
 	// （/v1/admin/nodes 注册表只存在于该监听器）；留空时按 deploy status 的
 	// distribution.listen 派生。distributionAdminToken 是原站分发管理凭据

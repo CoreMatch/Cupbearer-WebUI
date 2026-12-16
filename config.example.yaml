@@ -33,6 +33,11 @@ deployer:
   #   - 面板登录会话复用它做验证（不为面板另起账号体系）。
   # 留空时保持免登录，触发部署/回滚会返回 503。
   token: ""
+  # 站点采纳/退役批准的操作员凭据（契约 cupbearer-webui 1.4.0）。与部署
+  # 凭据相互独立：普通登录/部署权限不能批准站点计划。服务端保管、出站
+  # 注入 X-Operator-Token，绝不下发浏览器；留空时采纳/批准/退役 fail-closed
+  # 返回 503 operator_token_missing，界面对应控件禁用。
+  operator_token: ""
   # 分发节点监听器地址（/v1/admin/nodes 注册表所在）。留空 = 面板按
   # /api/v1/deploy/status 返回的 distribution.listen 自动派生（同主机换端口）。
   distribution_url: ""
