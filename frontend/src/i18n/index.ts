@@ -68,8 +68,9 @@ void i18n
       },
     },
     supportedLngs: SUPPORTED_LANGS,
-    // zh-TW 等中文变体归一到 zh-CN；其余未支持语言回落 zh-CN（现有基线）。
-    nonExplicitSupportedLngs: true,
+    // zh-TW 等中文变体与其余未支持语言都经 fallbackLng 归一到 zh-CN。
+    // 不要开 nonExplicitSupportedLngs：i18next 27.2.11 下它会让 zh-CN
+    // 本身的键查找失败（t() 返回原始 key）。
     fallbackLng: "zh-CN",
     fallbackNS: "common",
     ns: [...NAMESPACES],
