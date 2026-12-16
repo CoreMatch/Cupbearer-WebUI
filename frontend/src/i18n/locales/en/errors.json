@@ -613,5 +613,21 @@
   "snapshot_expired": "The snapshot has expired",
   "snapshot_in_use": "The snapshot is still referenced by a run and cannot be deleted",
   "snapshot_download_unsupported": "This snapshot cannot be downloaded",
-  "snapshot_backend_unavailable": "The snapshot backend is unavailable"
+  "snapshot_backend_unavailable": "The snapshot backend is unavailable",
+  "operator_token_missing": "This instance has no operator credential configured (cupbearer.operator_token), so site adoption/retirement approval is refused",
+  "site_not_found": "No such site ({{site}})",
+  "site_binding_missing": "The environment carries no target binding for site {{site}} ({{source}}); site management is blocked until the target manifest is refreshed",
+  "site_capability_unsupported": "The target panel/plugin ({{provider}}) lacks a proven {{capability}} capability; that operation on site {{site}} is disabled",
+  "site_ownership_conflict": "Ownership conflict on site {{site}}: {{reason}} (approval cannot override an ownership block)",
+  "site_domain_conflict": "Domain {{domain}} is already bound by {{holder}} or violates the label-boundary policy (site {{site}})",
+  "site_policy_denied": "Action {{action}} on site {{site}} is outside the target allowlist ({{rule}})",
+  "site_approval_required": "The plan for site {{site}} awaits operator approval ({{plan_digest}}); a deploy token or CI flag cannot substitute for approval",
+  "site_plan_stale": "The plan for site {{site}} is stale (expected {{expected}}, actual {{actual}}): re-preview and re-approve",
+  "site_archive_unsafe": "The archive for site {{site}} violates staging safety rules: {{reason}} (entry {{entry}})",
+  "site_tls_invalid": "Certificate material rejected: check that the chain is complete, the key matches and is unencrypted, dates are valid, names are covered and the issuer is trusted",
+  "site_verify_failed": "Verification failed for site {{site}}: {{host}}{{path}}",
+  "site_recovery_failed": "Rollback of site {{site}} could not restore and verify the prior state (step {{step}}): the actual serving state is reported and further automatic mutation is blocked",
+  "site_removal_unsafe": "Retirement of site {{site}} is blocked: {{reason}}",
+  "site_producer_conflict": "Binding conflict between site {{site}} and producer {{producer}}: migrate or retire explicitly first",
+  "site_busy": "A serialized operation on site {{site}} is in progress; retry shortly"
 }

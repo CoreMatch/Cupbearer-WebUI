@@ -8,6 +8,7 @@ import DistributionArtifacts from "./DistributionArtifacts";
 import MirrorZone from "./MirrorZone";
 import DeliveriesView from "./DeliveriesView";
 import SnapshotsView from "./SnapshotsView";
+import SitesView from "./SitesView";
 import WizardView from "./WizardView";
 import ImportView from "./ImportView";
 import LanguageToggle from "./i18n/LanguageToggle";
@@ -181,6 +182,7 @@ export default function App() {
   const zone = path === "/mirrors" ? "mirrors"
     : path === "/orchestration/deliveries" ? "deliveries"
     : path === "/orchestration/snapshots" ? "snapshots"
+    : path === "/orchestration/sites" ? "sites"
     : null;
 
   // 键盘激活语义：焦点在面板内按钮/勾选框上时，Enter/Space 显式接管激活
@@ -357,6 +359,7 @@ export default function App() {
           <NavLink to="/mirrors" className={navClass}>{t("shell.navMirrors")}</NavLink>
           <NavLink to="/orchestration/deliveries" className={navClass}>{t("shell.navDeliveries")}</NavLink>
           <NavLink to="/orchestration/snapshots" className={navClass}>{t("shell.navSnapshots")}</NavLink>
+          <NavLink to="/orchestration/sites" className={navClass}>{t("shell.navSites")}</NavLink>
         </nav>
 
         {zone ? null : <DistributionSummary canOperate={session.authenticated} />}
@@ -387,6 +390,7 @@ export default function App() {
             <Route path="/mirrors" element={<MirrorZone />} />
             <Route path="/orchestration/deliveries" element={<DeliveriesView />} />
             <Route path="/orchestration/snapshots" element={<SnapshotsView />} />
+        <Route path="/orchestration/sites" element={<SitesView />} />
           </Routes>
         ) : setup?.complete || view === "services" ? (
           <>

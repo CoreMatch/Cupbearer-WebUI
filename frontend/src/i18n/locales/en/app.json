@@ -38,7 +38,8 @@
     "navWorkbench": "Orchestration",
     "navMirrors": "Mirrors",
     "navDeliveries": "Deliveries",
-    "navSnapshots": "Snapshots"
+    "navSnapshots": "Snapshots",
+    "navSites": "Static sites"
   },
   "setup": {
     "unknown": "Unable to confirm setup status.",

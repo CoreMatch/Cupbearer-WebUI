@@ -38,7 +38,8 @@
     "navWorkbench": "服务编排",
     "navMirrors": "镜像专区",
     "navDeliveries": "交付记录",
-    "navSnapshots": "部署快照"
+    "navSnapshots": "部署快照",
+    "navSites": "静态站点"
   },
   "setup": {
     "unknown": "无法确认开荒状态。",

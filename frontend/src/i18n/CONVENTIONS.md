@@ -3,7 +3,8 @@
 - Stack: `i18next` + `react-i18next` + `i18next-browser-languagedetector`.
   Baseline language is `zh-CN`（fallback），second language `en`.
 - Namespaces: `common`, `app`, `wizard`, `firstrun`, `orchestration`, `api`,
-  `errors`. Locale files: `src/i18n/locales/<lng>/<ns>.json`. Edit only your
+  `errors`, `mirror`, `delivery`, `sites`. Locale files:
+  `src/i18n/locales/<lng>/<ns>.json`. Edit only your
   assigned namespace files; `src/i18n/index.ts` already registers them.
 - Components: `const { t } = useTranslation("<ns>")`; key lookup is
   ns-internal (`t("section.key")`). Non-component modules (e.g. `api.ts`)
