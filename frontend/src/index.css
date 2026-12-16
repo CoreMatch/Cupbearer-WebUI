@@ -14,5 +14,54 @@ body,
 body {
   background: var(--ha-base);
   color: var(--ha-ink);
-  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-family: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+/* ---- HA web family scope (WEB-FAMILY-SPEC-20261216 §3–§4) ----
+   Cupbearer action colors / control strokes from the @ha/ui web values
+   (products.cupbearer + roles.dark). Overrides stay inside .cupbearer-web
+   so the shared desktop --ha-* defaults are untouched; Tailwind v4
+   `@theme inline` utilities reference the variables, so they cascade. */
+.cupbearer-web {
+  --ha-accent: #e9b57f;
+  --ha-accent-hover: #f4c594;
+  --ha-on-accent: #0a0c10;
+  --ha-edge-strong: #76869c;
+  /* Meaningful hints need AA on the dark canvas: the desktop faint
+     #5c6879 (~3.4:1) is remapped to the muted role inside the web scope. */
+  --ha-ink-faint: #96a1b3;
+}
+
+/* Pressed state of the primary Button variant (the desktop token set has
+   no --ha-accent-pressed; this unlayered rule outranks the hover utility). */
+.cupbearer-web .bg-accent:active:not(:disabled) {
+  background-color: #f9d6af;
+}
+
+/* Focus: 2px ring + 2px gap in the action color. */
+.cupbearer-web :focus-visible {
+  outline: 2px solid var(--ha-accent);
+  outline-offset: 2px;
+}
+
+/* Chinese: headings >= 1.25, body 1.6, no forced Latin tracking
+   (html lang is synced by src/i18n). */
+html[lang|='zh'] .cupbearer-web :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.25;
+  letter-spacing: normal;
+}
+html[lang|='zh'] .cupbearer-web p {
+  line-height: 1.6;
+}
+html[lang|='zh'] .cupbearer-web .tracking-wide {
+  letter-spacing: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cupbearer-web *,
+  .cupbearer-web *::before,
+  .cupbearer-web *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

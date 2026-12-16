@@ -128,10 +128,10 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-6">
+    <main className="cupbearer-web flex min-h-screen items-center justify-center px-6">
       <div className="w-full max-w-md rounded-lg border border-edge bg-panel px-8 py-10">
         <div className="mb-2 flex items-start justify-between gap-3">
-          <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">Cupbearer WebUI</p>
+          <p className="text-sm font-semibold text-ink-muted">Cupbearer WebUI</p>
           <LanguageToggle />
         </div>
         <h1 className="mb-2 mt-2 text-2xl font-bold text-ink">{t("login.title")}</h1>
@@ -282,7 +282,7 @@ export default function App() {
 
   if (sessionError) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-6">
+      <main className="cupbearer-web flex min-h-screen items-center justify-center px-6">
         <Banner tone="danger">
           <div>
             <div className="font-semibold">{t("session.failed")}</div>
@@ -299,7 +299,7 @@ export default function App() {
 
   if (!session) {
     return (
-      <main className="flex min-h-screen items-center justify-center">
+      <main className="cupbearer-web flex min-h-screen items-center justify-center">
         <Spinner size={28} />
       </main>
     );
@@ -311,15 +311,24 @@ export default function App() {
   }
 
   return (
-    <main className="min-h-screen px-6 py-8" ref={rootRef}>
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-wide text-ink-faint">
+    <main className="cupbearer-web min-h-screen pb-8" ref={rootRef}>
+      {/* 共享 header 几何（WEB-FAMILY-SPEC §3）：顶部 inset 16px、侧 gutter
+          20px、max-width 1280、min-height 64（<600px 时 12/56）、全圆角、
+          reversed Armorial mark（40px 画布置于 44px 热区）。 */}
+      <div className="px-5 pt-4 max-[599px]:pt-3">
+        <header className="mx-auto flex min-h-16 max-w-[1280px] flex-wrap items-center gap-3 rounded-full border border-edge bg-panel px-4 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.12)] max-[599px]:min-h-14">
+          <span className="flex min-h-11 min-w-11 shrink-0 items-center gap-4">
+            <img
+              src="/brand/armorial-symbol-reverse-white.svg"
+              alt=""
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0"
+            />
+            <span className="text-lg font-bold tracking-tight text-ink max-[599px]:hidden">
               Cupbearer WebUI
-            </p>
-            <h1 className="mt-1 text-3xl font-bold text-ink">{t("shell.pageTitle")}</h1>
-          </div>
+            </span>
+          </span>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
             <span className="contents" ref={setHeaderActions} />
             <LanguageToggle />
@@ -337,6 +346,10 @@ export default function App() {
             )}
           </div>
         </header>
+      </div>
+
+      <div className="mx-auto max-w-[1280px] space-y-6 px-5 pt-6">
+        <h1 className="text-[32px] font-bold leading-10 text-ink">{t("shell.pageTitle")}</h1>
 
         {/* 专区导航：工作台 / 镜像 / 交付 / 快照（地址可分享，刷新不丢视图）。 */}
         <nav className="flex flex-wrap items-center gap-2 text-sm">
