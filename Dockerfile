@@ -25,7 +25,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/frontend/dist ./frontend/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/cupbearer-webui .
+RUN CGO_ENABLED=0 GOOS=linux go build -tags branddist -trimpath -ldflags="-s -w" -o /out/cupbearer-webui .
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata gettext \

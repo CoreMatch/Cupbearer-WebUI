@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"Cupbearer-WebUI/frontend"
 	"Cupbearer-WebUI/internal/cupbearer"
 	"Cupbearer-WebUI/internal/models"
 	"Cupbearer-WebUI/internal/state"
@@ -39,6 +40,19 @@ func NewRouter(cfg *models.Config, client *cupbearer.Client, store *state.Store,
 	handler.SetMirrorOpsLog(state.NewMirrorOpsLog(mirrorOpsPath))
 
 	router.GET("/healthz", handler.Healthz)
+
+	// Grail can upgrade the binary while an older JS bundle remains on disk.
+	serveBrand := func(path, contentType string, data []byte) {
+		serve := func(c *gin.Context) {
+			c.Header("Cache-Control", "no-cache")
+			c.Data(http.StatusOK, contentType, data)
+		}
+		router.GET(path, serve)
+		router.HEAD(path, serve)
+	}
+	serveBrand("/favicon.ico", "image/x-icon", frontend.Favicon)
+	serveBrand("/brand/ha-cupbearer-symbol-reverse-white.svg", "image/svg+xml", frontend.Symbol)
+	serveBrand("/brand/armorial-symbol-reverse-white.svg", "image/svg+xml", frontend.Symbol)
 
 	api := router.Group("/api")
 	{

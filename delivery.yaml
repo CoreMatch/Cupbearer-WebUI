@@ -28,7 +28,7 @@ projects:
         - npm --prefix ha-ui ci
         - npm --prefix frontend ci
         - npm --prefix frontend run build
-        - 'CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ./build/cupbearer-webui .'
+        - 'CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags branddist -trimpath -ldflags="-s -w" -o ./build/cupbearer-webui .'
         - tar -czf ./build/cupbearer-webui-frontend.tar.gz -C frontend/dist .
       # 环境平台是 linux-amd64，交付版本仍引用二进制；static 只为前端归档
       # 提供合法且唯一的平台标签（产物平台必须在此列表内声明）。

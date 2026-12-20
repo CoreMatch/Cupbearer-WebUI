@@ -80,7 +80,7 @@ jobs:
             binary="$binary.exe"
           fi
           mkdir -p staging
-          go build -mod=readonly -trimpath -o "staging/$binary" .
+          go build -tags branddist -mod=readonly -trimpath -o "staging/$binary" .
           mkdir -p staging/frontend
           cp -a frontend/dist staging/frontend/dist
           tar -czf "$ARTIFACT_NAME.tar.gz" -C staging "$binary" frontend
