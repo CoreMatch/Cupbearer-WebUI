@@ -316,12 +316,12 @@ export default function App() {
     <main className="cupbearer-web min-h-screen pb-8" ref={rootRef}>
       {/* 共享 header 几何（WEB-FAMILY-SPEC §3）：顶部 inset 16px、侧 gutter
           20px、max-width 1280、min-height 64（<600px 时 12/56）、全圆角、
-          reversed Armorial mark（40px 画布置于 44px 热区）。 */}
+          reversed Cupbearer mark（40px 画布置于 44px 热区）。 */}
       <div className="px-5 pt-4 max-[599px]:pt-3">
         <header className="mx-auto flex min-h-16 max-w-[1280px] flex-wrap items-center gap-3 rounded-full border border-edge bg-panel px-4 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.12)] max-[599px]:min-h-14">
           <span className="flex min-h-11 min-w-11 shrink-0 items-center gap-4">
             <img
-              src="/brand/armorial-symbol-reverse-white.svg"
+              src="/brand/ha-cupbearer-symbol-reverse-white.svg"
               alt=""
               width={40}
               height={40}
